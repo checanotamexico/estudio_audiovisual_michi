@@ -9,6 +9,7 @@ import {
 } from "@/lib/storage/local-adapter";
 import {
   FUTURE_STORAGE_PROVIDER_CONTRACTS,
+  LOCAL_ADAPTER_MAX_UPLOAD_BYTES,
   resolveRetentionPolicyForAssetClass,
   type AssetRetentionClass,
   type MediaAssetClass,
@@ -585,6 +586,44 @@ export async function getCharacterStudioSnapshot(
   };
 }
 
+export async function resolveCharacterIdByCode(
+  client: StudioSupabaseClient,
+  code: string,
+): Promise<StudioServiceResult<{ id: string; code: string }>> {
+  assertServerEnvironment("resolveCharacterIdByCode");
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) {
+    return {
+      ok: false,
+      statusCode: 422,
+      code: "INVALID_CHARACTER_CODE",
+      message: "Código de personaje inválido.",
+    };
+  }
+
+  const res = await client
+    .from("characters")
+    .select("id, code")
+    .eq("code", normalized)
+    .maybeSingle();
+
+  if (res.error) {
+    return { ok: false, ...mapStudioDbError(res.error) };
+  }
+
+  const row = res.data as { id: string; code: string } | null;
+  if (!row) {
+    return {
+      ok: false,
+      statusCode: 404,
+      code: "CHARACTER_NOT_FOUND",
+      message: `Personaje ${normalized} no encontrado.`,
+    };
+  }
+
+  return { ok: true, data: row };
+}
+
 export async function getCharacterDetailByCode(
   client: StudioSupabaseClient,
   code: string,
@@ -733,6 +772,19 @@ export async function registerStudioMediaAsset(
     };
   }
 
+  const adapter = options?.storageAdapter ?? createMediaStorageAdapter();
+  if (
+    adapter.providerCode === "local_deterministic" &&
+    bytes.byteLength > LOCAL_ADAPTER_MAX_UPLOAD_BYTES
+  ) {
+    return {
+      ok: false,
+      statusCode: 422,
+      code: "LOCAL_UPLOAD_LIMIT_EXCEEDED",
+      message: `El archivo excede el límite de ${LOCAL_ADAPTER_MAX_UPLOAD_BYTES} bytes (8 MB) permitido para el adaptador local (Opción B).`,
+    };
+  }
+
   let characterRow: DbCharacterRow | null = null;
   if (input.characterId) {
     const charRes = await client
@@ -755,11 +807,12 @@ export async function registerStudioMediaAsset(
     }
   }
 
-  const adapter = options?.storageAdapter ?? createMediaStorageAdapter();
   const defaultPolicy = resolveRetentionPolicyForAssetClass(input.assetClass);
   const retentionClass = input.retentionClass ?? defaultPolicy.retentionClass;
 
   let receipt;
+  const storeNow = new Date();
+  let existedBeforeStore = false;
   try {
     receipt = await adapter.storeObject({
       scope: resolveScopeForAssetClass(input.assetClass),
@@ -769,7 +822,9 @@ export async function registerStudioMediaAsset(
       mimeType: input.mimeType,
       content: bytes,
       retentionClass,
+      now: storeNow,
     });
+    existedBeforeStore = receipt.storedAt !== storeNow.toISOString();
   } catch (error) {
     if (error instanceof StorageAdapterError) {
       return {
@@ -788,6 +843,9 @@ export async function registerStudioMediaAsset(
   }
 
   if (input.expectedSha256 && input.expectedSha256 !== receipt.sha256) {
+    if (!existedBeforeStore) {
+      await adapter.deleteUncommittedObject?.(receipt);
+    }
     return {
       ok: false,
       statusCode: 409,
@@ -811,6 +869,9 @@ export async function registerStudioMediaAsset(
   });
 
   if (!contractCheck.valid) {
+    if (!existedBeforeStore) {
+      await adapter.deleteUncommittedObject?.(receipt);
+    }
     return {
       ok: false,
       statusCode: 422,
@@ -851,6 +912,9 @@ export async function registerStudioMediaAsset(
     .single();
 
   if (insertRes.error || !insertRes.data) {
+    if (!existedBeforeStore) {
+      await adapter.deleteUncommittedObject?.(receipt);
+    }
     return { ok: false, ...mapStudioDbError(insertRes.error) };
   }
 
@@ -1065,6 +1129,15 @@ export async function createCharacterVersion(
           "voiceRefAssetId debe referenciar un activo existente de clase voice_master_sample.",
       };
     }
+    if (voiceAsset.character_id !== input.characterId) {
+      return {
+        ok: false,
+        statusCode: 422,
+        code: "VOICE_ASSET_CHARACTER_MISMATCH",
+        message:
+          "La muestra maestra de voz pertenece a otro personaje; cada personaje oficial conserva su propia identidad vocal.",
+      };
+    }
   }
 
   if (input.model3dAssetId) {
@@ -1076,6 +1149,15 @@ export async function createCharacterVersion(
         code: "INVALID_3D_REFERENCE",
         message:
           "model3dAssetId debe referenciar un activo existente de clase character_3d_model.",
+      };
+    }
+    if (modelAsset.character_id !== input.characterId) {
+      return {
+        ok: false,
+        statusCode: 422,
+        code: "MODEL3D_ASSET_CHARACTER_MISMATCH",
+        message:
+          "El modelo 3D referenciado pertenece a otro personaje y no puede vincularse a esta versión.",
       };
     }
   }
@@ -1213,6 +1295,7 @@ export async function executeDoc06Revocation(
   client: StudioSupabaseClient,
   actor: EditorialActor,
   rawInput: RevokeDoc06ApprovalInput,
+  options?: { expectedCharacterId?: string },
 ): Promise<StudioServiceResult<DbCharacterInitialApprovalRow>> {
   assertServerEnvironment("executeDoc06Revocation");
 
@@ -1235,6 +1318,41 @@ export async function executeDoc06Revocation(
       message:
         parsed.error.issues[0]?.message ?? "Motivo de revocación DOC-06 inválido.",
     };
+  }
+
+  if (options?.expectedCharacterId) {
+    const approvalRes = await client
+      .from("character_initial_approvals")
+      .select("id, character_id")
+      .eq("id", parsed.data.initialApprovalId)
+      .maybeSingle();
+
+    if (approvalRes.error) {
+      return { ok: false, ...mapStudioDbError(approvalRes.error) };
+    }
+
+    const approvalRow = approvalRes.data as {
+      id: string;
+      character_id: string;
+    } | null;
+    if (!approvalRow) {
+      return {
+        ok: false,
+        statusCode: 404,
+        code: "APPROVAL_NOT_FOUND",
+        message: "La aprobación DOC-06 indicada no existe.",
+      };
+    }
+
+    if (approvalRow.character_id !== options.expectedCharacterId) {
+      return {
+        ok: false,
+        statusCode: 422,
+        code: "APPROVAL_CHARACTER_MISMATCH",
+        message:
+          "La aprobación DOC-06 indicada no pertenece al personaje especificado en la ruta.",
+      };
+    }
   }
 
   const rpcRes = await client.rpc("revoke_character_initial_approval", {

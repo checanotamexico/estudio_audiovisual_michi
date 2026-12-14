@@ -151,10 +151,37 @@ describe("US-016 / US-017 — MediaStorageAdapter (Opción B: local determinista
     );
 
     expect(signed.isProductive).toBe(false);
+    expect(signed.existsInLocalMemory).toBe(false);
     expect(signed.storageProvider).toBe("local_deterministic");
     expect(signed.expiresAt).toBe("2026-12-14T12:05:00.000Z");
     expect(signed.url).toContain("provider=local_deterministic");
     expect(signed.url).toContain("sig=");
+
+    // Al almacenar en memoria, existsInLocalMemory es true; al limpiar o reiniciar instancia, vuelve a false (INT-04)
+    const stored = await adapter.storeObject({
+      scope: "characters",
+      entityCode: "CAT-01",
+      assetClass: "character_master_image",
+      fileName: "restart-test.png",
+      mimeType: "image/png",
+      content: new TextEncoder().encode("ephemeral-bytes"),
+      now: fixedNow,
+    });
+    const signedWhilePresent = await adapter.createSignedReadUrl(stored, { now: fixedNow });
+    expect(signedWhilePresent.existsInLocalMemory).toBe(true);
+
+    const freshInstanceAfterRestart = new LocalDeterministicStorageAdapter();
+    expect(await freshInstanceAfterRestart.headObject(stored)).toBeNull();
+    expect((await freshInstanceAfterRestart.verifyIntegrity(stored, stored.sha256)).valid).toBe(
+      false,
+    );
+    const signedAfterRestart = await freshInstanceAfterRestart.createSignedReadUrl(stored, {
+      now: fixedNow,
+    });
+    expect(signedAfterRestart.existsInLocalMemory).toBe(false);
+
+    await adapter.deleteUncommittedObject(stored);
+    expect(await adapter.headObject(stored)).toBeNull();
 
     await expect(
       adapter.createSignedReadUrl({

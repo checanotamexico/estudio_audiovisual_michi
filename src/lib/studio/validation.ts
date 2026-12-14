@@ -6,6 +6,7 @@ import {
 import {
   ASSET_RETENTION_CLASSES,
   CHARACTER_STUDIO_ASSET_CLASSES,
+  LOCAL_ADAPTER_MAX_BASE64_CHARS,
   MEDIA_ASSET_CLASSES,
 } from "@/lib/storage/types";
 import { DOC06_REVIEW_AREAS } from "@/lib/studio/types";
@@ -142,7 +143,10 @@ export const registerMediaAssetSchema = z
       .string()
       .trim()
       .min(1, "Proporciona el contenido del archivo en base64 para el adaptador local.")
-      .max(12_000_000, "El payload excede el límite permitido para el adaptador local."),
+      .max(
+        LOCAL_ADAPTER_MAX_BASE64_CHARS,
+        "El payload excede el límite de 8 MB permitido para el adaptador local (Opción B).",
+      ),
     durationMs: z
       .number()
       .int()

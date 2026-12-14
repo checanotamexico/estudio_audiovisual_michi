@@ -93,11 +93,15 @@ export interface StoredObjectMetadata extends StorageObjectLocator {
   readonly storedAt: string;
 }
 
+export const LOCAL_ADAPTER_MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB en adaptador local Opción B
+export const LOCAL_ADAPTER_MAX_BASE64_CHARS = 11_000_000;
+
 export interface SignedAccessUrl {
   readonly url: string;
   readonly expiresAt: string;
   readonly storageProvider: StorageProviderCode;
   readonly isProductive: boolean;
+  readonly existsInLocalMemory?: boolean;
 }
 
 export interface StorageIntegrityCheck {
@@ -125,6 +129,7 @@ export interface MediaStorageAdapter {
     locator: StorageObjectLocator,
     expectedSha256: string,
   ): Promise<StorageIntegrityCheck>;
+  deleteUncommittedObject?(locator: StorageObjectLocator): Promise<void>;
 }
 
 /**

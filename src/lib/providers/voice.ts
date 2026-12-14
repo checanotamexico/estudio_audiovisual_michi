@@ -28,14 +28,20 @@ export function findForbiddenSecretKeys(
     if (FORBIDDEN_SECRET_KEY_PATTERN.test(key)) {
       hits.push(path);
     }
-    if (
-      typeof nested === "string" &&
-      (/^(?:sk-|sb_secret_|ghp_|gho_|AIza)/i.test(nested.trim()) ||
-        /^eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$/.test(
-          nested.trim(),
-        ))
-    ) {
-      hits.push(`${path} (valor con formato de secreto)`);
+    if (typeof nested === "string") {
+      const trimmed = nested.trim();
+      const hasSecretPattern =
+        /(?:^|[\s=:])(?:sk-|sb_secret_|ghp_|gho_|AIza|xox[baprs]-|xi-[A-Za-z0-9_-]{16,})/i.test(
+          trimmed,
+        ) ||
+        /\bAKIA[0-9A-Z]{16}\b/.test(trimmed) ||
+        /\bbearer\s+[A-Za-z0-9._-]{12,}\b/i.test(trimmed) ||
+        /\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/.test(
+          trimmed,
+        );
+      if (hasSecretPattern) {
+        hits.push(`${path} (valor con formato de secreto)`);
+      }
     }
     hits.push(...findForbiddenSecretKeys(nested, path));
   }

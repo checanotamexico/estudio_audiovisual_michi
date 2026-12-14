@@ -62,6 +62,7 @@ export function MediaAssetLibrary({
             <option value="all">Todas ({snapshot.assets.length})</option>
             <option value="character_master_image">Imágenes maestras</option>
             <option value="voice_master_sample">Muestras de voz</option>
+            <option value="voice_stem">Pistas de voz (90 días)</option>
             <option value="character_3d_model">Modelos 3D</option>
             <option value="original_source">Originales</option>
           </select>
@@ -118,6 +119,13 @@ export function MediaAssetLibrary({
               <p className="mt-1 truncate font-mono text-[11px] text-slate-500">
                 sha256: {asset.sha256}
               </p>
+              {asset.signedPreview &&
+              asset.signedPreview.existsInLocalMemory === false ? (
+                <p className="mt-1.5 rounded-lg border border-amber-300/30 bg-amber-300/10 px-2.5 py-1 text-[11px] text-amber-200">
+                  Binario efímero no presente en la memoria de esta instancia (modo Opción B;
+                  metadatos y SHA-256 preservados en PostgreSQL).
+                </p>
+              ) : null}
 
               <form
                 action={updateAction}

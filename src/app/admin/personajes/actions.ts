@@ -1,14 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import {
   ADMIN_ASSETS_PATH,
   ADMIN_CHARACTERS_PATH,
   ADMIN_HOME_PATH,
 } from "@/lib/auth/routes";
 import { getAdminAuthContext } from "@/lib/auth/server";
-import { toHumanAdminActor } from "@/lib/editorial/server";
-import type { CharacterStudioAssetClass } from "@/lib/storage/types";
+import {
+  detectForbiddenAutomationActor,
+  toHumanAdminActor,
+} from "@/lib/editorial/server";
+import {
+  LOCAL_ADAPTER_MAX_UPLOAD_BYTES,
+  type CharacterStudioAssetClass,
+} from "@/lib/storage/types";
 import {
   activateCharacterVersion,
   createCharacterVersion,
@@ -22,6 +29,23 @@ import type { StudioActionState } from "@/lib/studio/types";
 import { parseCommaSeparatedTags } from "@/lib/studio/validation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+function parseFormBoolean(
+  value: FormDataEntryValue | null,
+  defaultValue: boolean,
+): boolean {
+  if (value === null) {
+    return defaultValue;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === "true" || normalized === "1" || normalized === "on") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "0" || normalized === "off") {
+    return false;
+  }
+  return defaultValue;
+}
+
 async function resolveStudioActionContext(): Promise<
   | {
       ok: true;
@@ -30,6 +54,19 @@ async function resolveStudioActionContext(): Promise<
     }
   | { ok: false; state: StudioActionState }
 > {
+  const requestHeaders = await headers();
+  const automationCheck = detectForbiddenAutomationActor(requestHeaders);
+  if (automationCheck.forbidden) {
+    return {
+      ok: false,
+      state: {
+        status: "forbidden",
+        message: automationCheck.reason,
+        fieldErrors: {},
+      },
+    };
+  }
+
   const resolution = await getAdminAuthContext();
 
   if (resolution.status === "unauthenticated") {
@@ -327,27 +364,34 @@ export async function registerStudioAssetAction(
 
   const uploadedFile = formData.get("file");
   if (uploadedFile instanceof File && uploadedFile.size > 0) {
+    if (uploadedFile.size > LOCAL_ADAPTER_MAX_UPLOAD_BYTES) {
+      return {
+        status: "validation_error",
+        message: `El archivo "${uploadedFile.name}" (${uploadedFile.size} bytes) excede el límite de 8 MB del adaptador local (Opción B).`,
+        fieldErrors: { file: "Archivo superior a 8 MB para el adaptador local." },
+      };
+    }
     fileName = fileName || uploadedFile.name;
     mimeType = mimeType || uploadedFile.type || "application/octet-stream";
     const arrayBuffer = await uploadedFile.arrayBuffer();
     contentBase64 = Buffer.from(arrayBuffer).toString("base64");
   }
 
+  const technicalNotes = String(formData.get("technicalNotes") ?? "").trim();
+
   const result = await registerStudioMediaAsset(ctx.supabase, ctx.actor, {
     assetClass: String(formData.get("assetClass") ?? "") as CharacterStudioAssetClass,
-    isOriginal: formData.get("isOriginal") !== "false",
+    isOriginal: parseFormBoolean(formData.get("isOriginal"), true),
     parentAssetId: parentAssetRaw || null,
     characterId: characterIdRaw || null,
     sectionKey: String(formData.get("sectionKey") ?? "").trim() || null,
     manualTags: parseCommaSeparatedTags(String(formData.get("manualTags") ?? "")),
-    isReusable: formData.get("isReusable") !== "false",
+    isReusable: parseFormBoolean(formData.get("isReusable"), true),
     fileName,
     mimeType,
     contentBase64,
     durationMs,
-    technicalMetadata: {
-      notes: String(formData.get("technicalNotes") ?? "").trim() || undefined,
-    },
+    technicalMetadata: technicalNotes ? { notes: technicalNotes } : {},
   });
 
   if (!result.ok) {
@@ -391,7 +435,7 @@ export async function updateMediaAssetMetadataAction(
     {
       sectionKey: String(formData.get("sectionKey") ?? "").trim() || null,
       manualTags: parseCommaSeparatedTags(String(formData.get("manualTags") ?? "")),
-      isReusable: formData.get("isReusable") === "true",
+      isReusable: parseFormBoolean(formData.get("isReusable"), false),
     },
   );
 

@@ -7,16 +7,22 @@ vi.mock("server-only", () => ({}));
 
 const {
   revalidatePathMock,
+  headersMock,
   getAdminAuthContextMock,
   createSupabaseServerClientMock,
 } = vi.hoisted(() => ({
   revalidatePathMock: vi.fn(),
+  headersMock: vi.fn(async () => new Headers()),
   getAdminAuthContextMock: vi.fn(),
   createSupabaseServerClientMock: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({
   revalidatePath: revalidatePathMock,
+}));
+
+vi.mock("next/headers", () => ({
+  headers: headersMock,
 }));
 
 vi.mock("@/lib/auth/server", () => ({
@@ -27,6 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: createSupabaseServerClientMock,
 }));
 
+import { recordDoc06DecisionAction } from "@/app/admin/personajes/actions";
 import { GET as getCharactersRoute } from "@/app/api/admin/characters/route";
 import { GET as getCharacterDetailRoute } from "@/app/api/admin/characters/[code]/route";
 import { POST as postCharacterVersionRoute } from "@/app/api/admin/characters/[code]/versions/route";
@@ -71,11 +78,13 @@ import {
   getCharacterDetailByCode,
   getCharacterStudioSnapshot,
   registerStudioMediaAsset,
+  resolveCharacterIdByCode,
   type StudioSupabaseClient,
   updateStudioMediaAssetMetadata,
 } from "@/lib/studio/server";
 import {
   DOC06_REVIEW_AREAS,
+  INITIAL_STUDIO_ACTION_STATE,
   OFFICIAL_CHARACTER_CODES,
   type Doc06ReviewArea,
 } from "@/lib/studio/types";
@@ -133,73 +142,73 @@ const OFFICIAL_CHARACTER_SEEDS: ReadonlyArray<{
     id: "c0000000-0000-4000-8000-000000000001",
     code: "CAT-01",
     name: "Gatalina Ríos",
-    editorial_function: "Conductora titular, apertura, cierre y noticias trágicas",
-    section_key: "apertura_cierre",
-    default_segments: [1, 10],
-    region_affinity: ["nacional", "internacional"],
+    editorial_function: "Conductora; abre y cierra; noticias serias y trágicas con tratamiento sobrio.",
+    section_key: "conduccion_central",
+    default_segments: [1, 4],
+    region_affinity: ["cdmx", "mexico"],
   },
   {
     id: "c0000000-0000-4000-8000-000000000002",
     code: "CAT-02",
-    name: "Lic. Bigotes Valdés",
-    editorial_function: "Política y gobierno",
-    section_key: "politica",
-    default_segments: [2],
-    region_affinity: ["mexico", "cdmx"],
+    name: "Michi Reportero",
+    editorial_function: "Calle y vida urbana.",
+    section_key: "calle_vida_urbana",
+    default_segments: [2, 5],
+    region_affinity: ["edomex", "valle_mexico", "queretaro"],
   },
   {
     id: "c0000000-0000-4000-8000-000000000003",
     code: "CAT-03",
-    name: "Minino Cárdenas",
-    editorial_function: "Economía y finanzas",
-    section_key: "economia",
-    default_segments: [3],
-    region_affinity: ["mexico", "latam"],
+    name: "Lic. Garras",
+    editorial_function: "Análisis político.",
+    section_key: "analisis_politico",
+    default_segments: [1, 3],
+    region_affinity: ["edomex", "mexico"],
   },
   {
     id: "c0000000-0000-4000-8000-000000000004",
     code: "CAT-04",
-    name: "Dra. Garra Morales",
-    editorial_function: "Ciencia, salud y tecnología",
-    section_key: "ciencia_tecnologia",
-    default_segments: [4],
-    region_affinity: ["internacional"],
+    name: "Michelle Michi",
+    editorial_function: "Espectáculos y tendencias.",
+    section_key: "espectaculos_tendencias",
+    default_segments: [2],
+    region_affinity: ["cdmx"],
   },
   {
     id: "c0000000-0000-4000-8000-000000000005",
     code: "CAT-05",
-    name: "Pelusa Mendoza",
-    editorial_function: "Cultura, sociedad y tendencias",
-    section_key: "cultura",
-    default_segments: [5],
-    region_affinity: ["mexico"],
+    name: "Don Ronroneo",
+    editorial_function: "Costumbres y vida local.",
+    section_key: "costumbres_vida_local",
+    default_segments: [4, 5],
+    region_affinity: ["queretaro"],
   },
   {
     id: "c0000000-0000-4000-8000-000000000006",
     code: "CAT-06",
-    name: "Zarpazo Domínguez",
-    editorial_function: "Deportes",
-    section_key: "deportes",
-    default_segments: [6],
-    region_affinity: ["mexico", "internacional"],
+    name: "La Checadora",
+    editorial_function: "Verificación «¿Neta o fake?».",
+    section_key: "verificacion_neta_o_fake",
+    default_segments: [2, 5],
+    region_affinity: ["cdmx", "mexico"],
   },
   {
     id: "c0000000-0000-4000-8000-000000000007",
     code: "CAT-07",
-    name: "Mishi Solís",
-    editorial_function: "Clima y medio ambiente",
-    section_key: "clima_ambiente",
-    default_segments: [7],
-    region_affinity: ["mexico"],
+    name: "Madame Miaurora",
+    editorial_function: "Clima y horóscopo.",
+    section_key: "clima_horoscopo",
+    default_segments: [1, 4],
+    region_affinity: ["edomex", "mexico"],
   },
   {
     id: "c0000000-0000-4000-8000-000000000008",
     code: "CAT-08",
-    name: "Don Ronroneo Vega",
-    editorial_function: "Opinión editorial y crónica ciudadana",
-    section_key: "opinion_cronica",
-    default_segments: [8],
-    region_affinity: ["mexico", "local"],
+    name: "Mimoso",
+    editorial_function: "Deportes.",
+    section_key: "deportes",
+    default_segments: [2, 5],
+    region_affinity: ["valle_mexico", "mexico"],
   },
 ];
 
@@ -608,6 +617,7 @@ describe("US-015 / US-016 / US-017 — Estudio de personajes, activos y voces", 
 
   beforeEach(() => {
     vi.clearAllMocks();
+    headersMock.mockResolvedValue(new Headers());
     db = createStudioDbState();
     client = createMockStudioClient(db);
     storageAdapter = new LocalDeterministicStorageAdapter();
@@ -619,6 +629,16 @@ describe("US-015 / US-016 / US-017 — Estudio de personajes, activos y voces", 
   });
 
   describe("US-015 — Catálogo oficial de 8 personajes y gobierno DOC-06", () => {
+    it("mantiene paridad exacta entre la semilla oficial en 0004_characters_and_doc06_governance.sql y las pruebas (INT-05)", () => {
+      const migration0004 = readFileSync(
+        path.join(process.cwd(), "supabase/migrations/0004_characters_and_doc06_governance.sql"),
+        "utf8",
+      );
+      for (const seed of OFFICIAL_CHARACTER_SEEDS) {
+        expect(migration0004).toContain(`('${seed.code}', '${seed.name}'`);
+      }
+    });
+
     it("expone exactamente los 8 personajes oficiales CAT-01..CAT-08 e invariantes de Gatalina Ríos", async () => {
       const snapshot = await getCharacterStudioSnapshot(client, { storageAdapter });
 
@@ -969,6 +989,86 @@ describe("US-015 / US-016 / US-017 — Estudio de personajes, activos y voces", 
         expect(updateRes.data.isReusable).toBe(true);
         expect(updateRes.data.sha256).toBe(validSha);
       }
+      // Rechaza cruzar muestra maestra de voz o modelo 3D de CAT-02 en una versión de CAT-01 (INT-03)
+      const cat01 = db.characters[0];
+      const cat01Visual = await registerStudioMediaAsset(
+        client,
+        HUMAN_ACTOR,
+        {
+          assetClass: "character_master_image",
+          isOriginal: true,
+          parentAssetId: null,
+          characterId: cat01.id,
+          sectionKey: "conduccion_central",
+          manualTags: ["gatalina"],
+          isReusable: true,
+          fileName: "gatalina-cross-check.png",
+          mimeType: "image/png",
+          contentBase64: Buffer.from("cat01-png-cross").toString("base64"),
+          durationMs: null,
+          technicalMetadata: {},
+        },
+        { storageAdapter },
+      );
+      expect(cat01Visual.ok).toBe(true);
+      const cat02Voice = await registerStudioMediaAsset(
+        client,
+        HUMAN_ACTOR,
+        {
+          assetClass: "voice_master_sample",
+          isOriginal: true,
+          parentAssetId: null,
+          characterId: cat02.id,
+          sectionKey: "calle_vida_urbana",
+          manualTags: ["michi-reportero"],
+          isReusable: true,
+          fileName: "michi-voice.wav",
+          mimeType: "audio/wav",
+          contentBase64: Buffer.from("cat02-wav-cross").toString("base64"),
+          durationMs: 12000,
+          technicalMetadata: {},
+        },
+        { storageAdapter },
+      );
+      expect(cat02Voice.ok).toBe(true);
+
+      if (cat01Visual.ok && cat02Voice.ok) {
+        const badVoiceCross = await createCharacterVersion(client, HUMAN_ACTOR, {
+          characterId: cat01.id,
+          parentVersionId: null,
+          canonicalColorsHex: { primary: "#1E293B" },
+          wardrobeAndTraits: { blazer: "marino" },
+          narrativeStyle: { tono: "sobrio" },
+          voiceProfileSpec: VALID_VOICE_PROFILE,
+          visualRefAssetId: cat01Visual.data.id,
+          voiceRefAssetId: cat02Voice.data.id,
+          model3dAssetId: null,
+          changeReason: "Intento de cruzar voz de otro personaje",
+        });
+        expect(badVoiceCross.ok).toBe(false);
+        if (!badVoiceCross.ok) {
+          expect(badVoiceCross.statusCode).toBe(422);
+          expect(badVoiceCross.code).toBe("VOICE_ASSET_CHARACTER_MISMATCH");
+        }
+
+        const bad3dCross = await createCharacterVersion(client, HUMAN_ACTOR, {
+          characterId: cat01.id,
+          parentVersionId: null,
+          canonicalColorsHex: { primary: "#1E293B" },
+          wardrobeAndTraits: { blazer: "marino" },
+          narrativeStyle: { tono: "sobrio" },
+          voiceProfileSpec: VALID_VOICE_PROFILE,
+          visualRefAssetId: cat01Visual.data.id,
+          voiceRefAssetId: null,
+          model3dAssetId: goodRes.data.id,
+          changeReason: "Intento de cruzar modelo 3D de otro personaje",
+        });
+        expect(bad3dCross.ok).toBe(false);
+        if (!bad3dCross.ok) {
+          expect(bad3dCross.statusCode).toBe(422);
+          expect(bad3dCross.code).toBe("MODEL3D_ASSET_CHARACTER_MISMATCH");
+        }
+      }
     });
 
     it("rechaza tipos MIME inválidos y combinaciones incoherentes de retención", () => {
@@ -1019,6 +1119,23 @@ describe("US-015 / US-016 / US-017 — Estudio de personajes, activos y voces", 
       expect(
         findForbiddenSecretKeys({
           notes: "sk-live-secret-token-value",
+        }).length,
+      ).toBeGreaterThan(0);
+
+      // Patrones reforzados INT-07: AWS AKIA, Bearer inline y tokens de proveedores
+      expect(
+        findForbiddenSecretKeys({
+          notes: "credencial AKIAIOSFODNN7EXAMPLE detectada",
+        }).length,
+      ).toBeGreaterThan(0);
+      expect(
+        findForbiddenSecretKeys({
+          notes: "Authorization: Bearer super_secret_token_123456",
+        }).length,
+      ).toBeGreaterThan(0);
+      expect(
+        findForbiddenSecretKeys({
+          providerVoiceRef: "xi-1234567890abcdef123456",
         }).length,
       ).toBeGreaterThan(0);
 
@@ -1100,6 +1217,23 @@ describe("US-015 / US-016 / US-017 — Estudio de personajes, activos y voces", 
       expect(resWorker.status).toBe(403);
       const workerBody = (await resWorker.json()) as { code: string };
       expect(workerBody.code).toBe("WORKER_APPROVAL_FORBIDDEN");
+
+      // Server Action también bloquea encabezados de worker/IA (INT-02)
+      headersMock.mockResolvedValueOnce(new Headers({ "x-worker-id": "ai-pipeline-sa" }));
+      const fd = new FormData();
+      fd.set("characterId", db.characters[0].id);
+      fd.set("characterVersionId", "b0000000-0000-4000-8000-000000000001");
+      fd.set("reviewArea", "legal");
+      fd.set("decision", "approved");
+      const saResult = await recordDoc06DecisionAction(INITIAL_STUDIO_ACTION_STATE, fd);
+      expect(saResult.status).toBe("forbidden");
+
+      // Helper liviano resolveCharacterIdByCode (INT-08)
+      const resolved = await resolveCharacterIdByCode(client, "cat-01");
+      expect(resolved.ok).toBe(true);
+      if (resolved.ok) {
+        expect(resolved.data.code).toBe("CAT-01");
+      }
     });
 
     it("ejecuta flujo HTTP end-to-end contra APIs protegidas de personajes, activos, DOC-06 y activación", async () => {
@@ -1223,7 +1357,23 @@ describe("US-015 / US-016 / US-017 — Estudio de personajes, activos y voces", 
       };
       expect(detailJson.character.productionReady).toBe(true);
 
-      // POST /api/admin/characters/CAT-01/doc06/revoke
+      // POST /api/admin/characters/CAT-02/doc06/revoke con aprobación de CAT-01 debe rechazarse (INT-02)
+      const crossRevRes = await postDoc06RevokeRoute(
+        new Request("http://localhost:3000/api/admin/characters/CAT-02/doc06/revoke", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            initialApprovalId: legalApprovalId,
+            notes: "Intento de revocación cruzada bajo CAT-02.",
+          }),
+        }),
+        { params: Promise.resolve({ code: "CAT-02" }) },
+      );
+      expect(crossRevRes.status).toBe(422);
+      const crossRevJson = (await crossRevRes.json()) as { code: string };
+      expect(crossRevJson.code).toBe("APPROVAL_CHARACTER_MISMATCH");
+
+      // POST /api/admin/characters/CAT-01/doc06/revoke (personaje correcto)
       const revRes = await postDoc06RevokeRoute(
         new Request("http://localhost:3000/api/admin/characters/CAT-01/doc06/revoke", {
           method: "POST",
@@ -1233,6 +1383,7 @@ describe("US-015 / US-016 / US-017 — Estudio de personajes, activos y voces", 
             notes: "Revocación legal vía API para verificación.",
           }),
         }),
+        { params: Promise.resolve({ code: "CAT-01" }) },
       );
       expect(revRes.status).toBe(201);
     });

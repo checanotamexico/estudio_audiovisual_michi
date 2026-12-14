@@ -6,7 +6,7 @@ import {
 import { toHumanAdminActor } from "@/lib/editorial/server";
 import {
   executeDoc06Decision,
-  getCharacterDetailByCode,
+  resolveCharacterIdByCode,
   type StudioSupabaseClient,
 } from "@/lib/studio/server";
 import { recordDoc06DecisionSchema } from "@/lib/studio/validation";
@@ -32,17 +32,17 @@ export async function POST(
 
   const { code } = await context.params;
   const supabase = auth.supabase as unknown as StudioSupabaseClient;
-  const { character } = await getCharacterDetailByCode(supabase, code);
-  if (!character) {
+  const charRes = await resolveCharacterIdByCode(supabase, code);
+  if (!charRes.ok) {
     return NextResponse.json(
-      { error: `Personaje ${code} no encontrado.`, code: "CHARACTER_NOT_FOUND" },
-      { status: 404, headers: EDITORIAL_NO_STORE_HEADERS },
+      { error: charRes.message, code: charRes.code },
+      { status: charRes.statusCode, headers: EDITORIAL_NO_STORE_HEADERS },
     );
   }
 
   const parsed = recordDoc06DecisionSchema.safeParse({
     ...(typeof body === "object" && body !== null ? body : {}),
-    characterId: character.id,
+    characterId: charRes.data.id,
   });
 
   if (!parsed.success) {

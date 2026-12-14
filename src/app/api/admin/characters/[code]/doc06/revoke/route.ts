@@ -6,11 +6,15 @@ import {
 import { toHumanAdminActor } from "@/lib/editorial/server";
 import {
   executeDoc06Revocation,
+  resolveCharacterIdByCode,
   type StudioSupabaseClient,
 } from "@/lib/studio/server";
 import { revokeDoc06ApprovalSchema } from "@/lib/studio/validation";
 
-export async function POST(request: Request) {
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ code: string }> },
+) {
   const auth = await requireEditorialAdminApiContext(request);
   if (!auth.ok) {
     return auth.response;
@@ -26,6 +30,16 @@ export async function POST(request: Request) {
     );
   }
 
+  const { code } = await context.params;
+  const supabase = auth.supabase as unknown as StudioSupabaseClient;
+  const charRes = await resolveCharacterIdByCode(supabase, code);
+  if (!charRes.ok) {
+    return NextResponse.json(
+      { error: charRes.message, code: charRes.code },
+      { status: charRes.statusCode, headers: EDITORIAL_NO_STORE_HEADERS },
+    );
+  }
+
   const parsed = revokeDoc06ApprovalSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -38,9 +52,10 @@ export async function POST(request: Request) {
   }
 
   const result = await executeDoc06Revocation(
-    auth.supabase as unknown as StudioSupabaseClient,
+    supabase,
     toHumanAdminActor(auth.session),
     parsed.data,
+    { expectedCharacterId: charRes.data.id },
   );
 
   if (!result.ok) {

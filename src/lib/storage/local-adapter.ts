@@ -173,11 +173,16 @@ export class LocalDeterministicStorageAdapter implements MediaStorageAdapter {
       .map((segment) => encodeURIComponent(segment))
       .join("/");
 
+    const existsInLocalMemory = this.store.has(
+      toCompositeKey(locator.storageBucket, locator.storageKey),
+    );
+
     return {
       url: `${this.baseUrl}/${encodeURIComponent(locator.storageBucket)}/${encodedPath}?provider=${encodeURIComponent(locator.storageProvider)}&expires=${expiresEpoch}&sig=${sig}`,
       expiresAt,
       storageProvider: locator.storageProvider,
       isProductive: false,
+      existsInLocalMemory,
     };
   }
 
@@ -213,6 +218,11 @@ export class LocalDeterministicStorageAdapter implements MediaStorageAdapter {
       expectedSha256: expectedSha256.toLowerCase(),
       actualSha256,
     };
+  }
+
+  async deleteUncommittedObject(locator: StorageObjectLocator): Promise<void> {
+    assertServerEnvironment("LocalDeterministicStorageAdapter.deleteUncommittedObject");
+    this.store.delete(toCompositeKey(locator.storageBucket, locator.storageKey));
   }
 }
 
