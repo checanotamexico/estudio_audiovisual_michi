@@ -23,24 +23,12 @@ const eslintConfig = defineConfig([
               message:
                 "No importes variables privadas de servidor en capas de UI; usa @/lib/env o un servicio de backend dedicado.",
             },
-            {
-              name: "@/lib/studio/server",
-              message:
-                "No importes servicios server-only del estudio de personajes desde capas de UI.",
-            },
-            {
-              name: "@/lib/storage/local-adapter",
-              message:
-                "No importes el adaptador de almacenamiento del servidor desde capas de UI.",
-            },
           ],
           patterns: [
             {
               group: [
                 "**/supabase/admin",
                 "**/env.server",
-                "**/studio/server",
-                "**/storage/local-adapter",
               ],
               message:
                 "No importes módulos privilegiados de servidor desde capas de UI.",
@@ -130,8 +118,6 @@ const eslintConfig = defineConfig([
                 "**/supabase/server",
                 "**/supabase/proxy",
                 "**/auth/server",
-                "**/studio/server",
-                "**/storage/local-adapter",
                 "**/dossier/server",
                 "**/dossier/http",
                 "**/editorial/server",
