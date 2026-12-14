@@ -1092,6 +1092,16 @@ export async function executeGuardedPublicationAuthorization(
   }
 
   const editionRow = editionRes.data as DbEditionRow | null;
+  if (!editionRow) {
+    return {
+      ok: false,
+      statusCode: 404,
+      code: "NOT_FOUND",
+      message:
+        "No se encontró la edición asociada al entregable; la publicación permanece bloqueada.",
+    };
+  }
+
   const siblingRows = (siblingsRes.data ?? []) as DbDeliverableVersionRow[];
   const approvalRow = approvalRes.data as DbEditorialApprovalRow | null;
   const revocationRows = (revocationsRes.data ?? []) as DbEditorialApprovalRow[];
@@ -1173,6 +1183,11 @@ export async function executeGuardedPublicationAuthorization(
       .select("id, decision, revokes_approval_id")
       .in("revokes_approval_id", exceptionIds);
 
+    const exQueryError = exCheckRes.error ?? exRevRes.error;
+    if (exQueryError) {
+      return { ok: false, ...mapEditorialRpcError(exQueryError) };
+    }
+
     const exRows = (exCheckRes.data ?? []) as Array<{
       id: string;
       decision: ApprovalDecision;
@@ -1205,12 +1220,12 @@ export async function executeGuardedPublicationAuthorization(
   const deliverableBase: DeliverableVersionBase = {
     id: deliverableRow.id,
     editionId: deliverableRow.edition_id,
-    editionCode: editionRow?.code ?? "ED-DESCONOCIDA",
-    editionTitle: editionRow?.title ?? "Edición",
-    editionType: editionRow?.edition_type ?? "daily_regular",
-    broadcastDate: editionRow?.broadcast_date ?? deliverableRow.created_at.slice(0, 10),
-    editionStatus: editionRow?.status ?? "in_preparation",
-    proposalGate: editionRow?.proposal_gate ?? "not_required",
+    editionCode: editionRow.code,
+    editionTitle: editionRow.title,
+    editionType: editionRow.edition_type,
+    broadcastDate: editionRow.broadcast_date,
+    editionStatus: editionRow.status,
+    proposalGate: editionRow.proposal_gate,
     deliverableKind: deliverableRow.deliverable_kind,
     platformChannel: deliverableRow.platform_channel,
     formatContract: deliverableRow.format_contract,
@@ -1232,7 +1247,7 @@ export async function executeGuardedPublicationAuthorization(
     revocationEntry: mappedRevocation,
     packageItems,
     unresolvedBlockingQaCount,
-    doc06Valid: doc06Res.data !== false,
+    doc06Valid: doc06Res.data === true,
     idempotencyKey: input.idempotencyKey,
   });
 

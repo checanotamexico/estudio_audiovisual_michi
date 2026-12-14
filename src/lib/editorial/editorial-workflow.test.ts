@@ -949,6 +949,64 @@ describe("US-008 · Flujo completo de aprobaciones editoriales, bloqueo de publi
       }
       expect(state.publications).toHaveLength(0);
     });
+
+    it("falla en cerrado (US008-01) si DOC-06 retorna null/indeterminado o si no existe la edición asociada", async () => {
+      const state = createBaseState();
+      const { client, rpcSpy } = createFakeEditorialClient(state);
+
+      const approval = await executeEditorialDecision(client, HUMAN_ACTOR, {
+        approvalScope: "deliverable_final",
+        targetId: DV_V1_ID,
+        decision: "approved",
+        targetVersionNumber: 1,
+        targetSha256: SHA_V1,
+        rationale: "Aprobación v1 para prueba fail-closed",
+      });
+      expect(approval.ok).toBe(true);
+      if (!approval.ok) return;
+
+      // 1) Si deliverable_has_valid_doc06_characters devuelve null, debe bloquear (nunca fail-open).
+      const originalImpl = rpcSpy.getMockImplementation();
+      rpcSpy.mockImplementationOnce(async (fn: string, params?: Record<string, unknown>) => {
+        if (fn === "deliverable_has_valid_doc06_characters") {
+          return { data: null as unknown as boolean, error: null };
+        }
+        return originalImpl!(fn, params);
+      });
+
+      const pubNullDoc06 = await executeGuardedPublicationAuthorization(client, HUMAN_ACTOR, {
+        deliverableVersionId: DV_V1_ID,
+        targetId: TARGET_WEB_ID,
+        finalApprovalId: approval.data.id,
+        expectedVersionNumber: 1,
+        expectedSha256: SHA_V1,
+        idempotencyKey: "pub-null-doc06",
+        scheduledFor: null,
+      });
+      expect(pubNullDoc06.ok).toBe(false);
+      if (!pubNullDoc06.ok) {
+        expect(pubNullDoc06.code).toBe("DOC06_GOVERNANCE_INVALID");
+      }
+      expect(state.publications).toHaveLength(0);
+
+      // 2) Si la edición asociada no existe, debe rechazar con 404 NOT_FOUND en lugar de asumir daily_regular.
+      state.editions = [];
+      const pubMissingEdition = await executeGuardedPublicationAuthorization(client, HUMAN_ACTOR, {
+        deliverableVersionId: DV_V1_ID,
+        targetId: TARGET_WEB_ID,
+        finalApprovalId: approval.data.id,
+        expectedVersionNumber: 1,
+        expectedSha256: SHA_V1,
+        idempotencyKey: "pub-missing-edition",
+        scheduledFor: null,
+      });
+      expect(pubMissingEdition.ok).toBe(false);
+      if (!pubMissingEdition.ok) {
+        expect(pubMissingEdition.statusCode).toBe(404);
+        expect(pubMissingEdition.code).toBe("NOT_FOUND");
+      }
+      expect(state.publications).toHaveLength(0);
+    });
   });
 
   describe("ED-06 · Contratos de base de datos US-008 en migraciones Supabase", () => {
