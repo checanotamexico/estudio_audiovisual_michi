@@ -1,3 +1,4 @@
+import "server-only";
 import { z } from "zod";
 import {
   EnvConfigurationError,
@@ -23,7 +24,12 @@ export interface RequiredSupabaseAdminEnv {
 }
 
 export function assertServerEnvironment(context: string): void {
-  if (typeof window !== "undefined") {
+  const isBrowserMainThread =
+    typeof window !== "undefined" || typeof document !== "undefined";
+  const isBrowserWebWorker =
+    typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === "function";
+
+  if (isBrowserMainThread || isBrowserWebWorker) {
     throw new EnvConfigurationError(
       `${context} solo puede ejecutarse en el servidor; las credenciales privadas no deben exponerse al navegador.`,
     );
@@ -82,6 +88,8 @@ function readProcessServerEnv(): ServerEnvInput {
 }
 
 export function parseServerEnv(source: ServerEnvInput): ServerEnv {
+  assertServerEnvironment("parseServerEnv");
+
   const normalized = {
     SUPABASE_SERVICE_ROLE_KEY: normalizeEnvValue(source.SUPABASE_SERVICE_ROLE_KEY),
     NEXT_PUBLIC_SUPABASE_ANON_KEY: normalizeEnvValue(source.NEXT_PUBLIC_SUPABASE_ANON_KEY),

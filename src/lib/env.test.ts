@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
 import {
   EnvConfigurationError,
   getPublicEnv,
@@ -245,10 +248,38 @@ describe("server-only environment configuration (src/lib/env.server.ts)", () => 
     ).toBe(true);
   });
 
-  it("blocks access to server-only env helpers when running in a browser context", () => {
+  it("rejects invalid or placeholder URLs and reads process.env when source is omitted in getRequiredSupabaseAdminEnv", () => {
+    expect(() =>
+      getRequiredSupabaseAdminEnv({
+        NEXT_PUBLIC_SUPABASE_URL: "http://exampleproject.supabase.co",
+        SUPABASE_SERVICE_ROLE_KEY: FAKE_SECRET_KEY,
+      }),
+    ).toThrow(EnvConfigurationError);
+
+    expect(() =>
+      getRequiredSupabaseAdminEnv({
+        NEXT_PUBLIC_SUPABASE_URL: "https://YOUR_PROJECT_REF.supabase.co",
+        SUPABASE_SERVICE_ROLE_KEY: FAKE_SECRET_KEY,
+      }),
+    ).toThrow(EnvConfigurationError);
+
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", VALID_URL);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", FAKE_PUBLISHABLE_KEY);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", FAKE_SECRET_KEY);
+
+    expect(getRequiredSupabaseAdminEnv()).toEqual({
+      url: VALID_URL,
+      serviceRoleKey: FAKE_SECRET_KEY,
+    });
+  });
+
+  it("blocks access to server-only env helpers when running in a browser or Web Worker context", () => {
     vi.stubGlobal("window", {});
 
     expect(() => assertServerEnvironment("testContext")).toThrow(EnvConfigurationError);
+    expect(() => parseServerEnv({ SUPABASE_SERVICE_ROLE_KEY: FAKE_SECRET_KEY })).toThrow(
+      EnvConfigurationError,
+    );
     expect(() => getServerEnv({ SUPABASE_SERVICE_ROLE_KEY: FAKE_SECRET_KEY })).toThrow(
       EnvConfigurationError,
     );
@@ -259,5 +290,12 @@ describe("server-only environment configuration (src/lib/env.server.ts)", () => 
       }),
     ).toThrow(EnvConfigurationError);
     expect(() => isSupabaseAdminConfigured()).toThrow(EnvConfigurationError);
+
+    vi.unstubAllGlobals();
+    vi.stubGlobal("WorkerGlobalScope", function WorkerGlobalScope() {});
+    expect(() => assertServerEnvironment("workerContext")).toThrow(EnvConfigurationError);
+    expect(() => parseServerEnv({ SUPABASE_SERVICE_ROLE_KEY: FAKE_SECRET_KEY })).toThrow(
+      EnvConfigurationError,
+    );
   });
 });

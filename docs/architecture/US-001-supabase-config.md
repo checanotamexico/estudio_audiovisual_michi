@@ -26,8 +26,9 @@ Antes de aplicar cambios, el repositorio presentaba la siguiente estructura base
   - Los mensajes de `EnvConfigurationError` nombran únicamente la variable y el motivo, sin exponer jamás el valor de la clave.
 
 - **`src/lib/env.server.ts` (estrictamente solo servidor):**
+  - Declara `import "server-only"` para bloquear en compilación (Next.js / Turbopack) cualquier importación directa o transitiva desde Client Components.
   - Aísla la lectura de `SUPABASE_SERVICE_ROLE_KEY`.
-  - Ejecuta `assertServerEnvironment()` para rechazar cualquier invocación en contexto de navegador (`typeof window !== "undefined"`).
+  - Ejecuta `assertServerEnvironment()` en todas sus funciones públicas (`parseServerEnv`, `getServerEnv`, `getRequiredSupabaseAdminEnv`, `isSupabaseAdminConfigured`) bloqueando tanto el hilo principal del navegador (`window` / `document`) como Web Workers (`WorkerGlobalScope`).
   - Rechaza valores placeholder, claves públicas/anon (`sb_publishable_*` o JWT `role: "anon"`) y valores idénticos a `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 
 ## 3. Clientes Supabase
@@ -39,7 +40,7 @@ Antes de aplicar cambios, el repositorio presentaba la siguiente estructura base
 ## 4. Decisiones técnicas
 
 1. **Sin archivo barrel (`src/lib/supabase/index.ts`):** evita que un Client Component importe accidentalmente `next/headers` o `env.server.ts`.
-2. **Sin nuevas dependencias npm:** no se instaló `server-only` para mantener intactos `package.json` y `package-lock.json` en US-001; en su lugar se combinan aislamiento de módulos, guardas en tiempo de ejecución (`typeof window !== "undefined"`), aislamiento de `next/headers` y pruebas estáticas de frontera en Vitest.
+2. **Protección en múltiples capas (`server-only` + runtime + ESLint + pruebas transitivas):** se agregó `server-only` en `env.server.ts`, `supabase/admin.ts` y `supabase/server.ts` para bloqueo en tiempo de compilación, complementado con guardas runtime (`window`, `document`, `WorkerGlobalScope`), reglas `no-restricted-imports` en `eslint.config.mjs` (impidiendo importar el cliente admin en capas de UI o módulos de navegador) y pruebas de grafo transitivo en `clients.test.ts`.
 3. **Soporte dual de formatos de claves Supabase:** la validación contempla tanto claves JWT clásicas (`role: "anon"` / `role: "service_role"`) como el formato nuevo (`sb_publishable_*` / `sb_secret_*`) usando `globalThis.atob` compatible con navegador y Node 22+.
 4. **Higiene de repositorio:** se agregó `supabase/.temp/` a `.gitignore` para impedir que archivos temporales del CLI de Supabase entren a Git.
 
@@ -48,4 +49,4 @@ Antes de aplicar cambios, el repositorio presentaba la siguiente estructura base
 - No se crean migraciones, tablas, tipos generados de base de datos ni políticas RLS (fuera de alcance de US-001).
 - No se configura refresco de sesiones en `proxy.ts`/middleware ni autenticación de usuario administrador (diferido a historias posteriores tras revisión de US-001).
 - No se modifica configuración de Vercel ni flujos ajenos a US-001.
-- La validación de frontera en tiempo de compilación depende de no importar `env.server.ts` o `supabase/admin.ts` en Client Components; en una iteración futura puede evaluarse agregar el paquete `server-only` si se desea bloqueo adicional del bundler en compilación.
+- El cliente SSR (`createSupabaseServerClient`) usa `cookies()` de `next/headers` (apto para Server Components, Server Actions y Route Handlers); el refresco de sesiones en `proxy.ts` (Next.js 16) queda diferido a la historia de autenticación (US-002+).

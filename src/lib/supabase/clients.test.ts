@@ -1,6 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
 import { EnvConfigurationError } from "@/lib/env";
 
 const {
@@ -36,6 +39,8 @@ const VALID_URL = "https://exampleproject.supabase.co";
 const VALID_PUBLIC_KEY = "sb_publishable_client_test_key";
 const VALID_SECRET_KEY = "sb_secret_admin_test_key";
 
+const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx)$/;
+
 function collectSourceFiles(dir: string): string[] {
   const entries = readdirSync(dir, { withFileTypes: true });
   const files: string[] = [];
@@ -44,12 +49,68 @@ function collectSourceFiles(dir: string): string[] {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...collectSourceFiles(fullPath));
-    } else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".test.ts")) {
+    } else if (/\.(ts|tsx)$/.test(entry.name) && !TEST_FILE_PATTERN.test(entry.name)) {
       files.push(fullPath);
     }
   }
 
   return files;
+}
+
+function resolveLocalModule(fromFile: string, specifier: string, srcRoot: string): string | null {
+  let basePath: string | null = null;
+  if (specifier.startsWith("@/")) {
+    basePath = path.join(srcRoot, specifier.slice(2));
+  } else if (specifier.startsWith(".")) {
+    basePath = path.resolve(path.dirname(fromFile), specifier);
+  } else {
+    return null;
+  }
+
+  const candidates = [
+    basePath,
+    `${basePath}.ts`,
+    `${basePath}.tsx`,
+    path.join(basePath, "index.ts"),
+    path.join(basePath, "index.tsx"),
+  ];
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate) && /\.(ts|tsx)$/.test(candidate)) {
+      return path.normalize(candidate);
+    }
+  }
+
+  return null;
+}
+
+function collectTransitiveLocalImports(entryFile: string, srcRoot: string): Set<string> {
+  const visited = new Set<string>();
+  const queue = [path.normalize(entryFile)];
+  const importPattern = /(?:import|export)\s+(?:[^"'`]*?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (visited.has(current)) {
+      continue;
+    }
+    visited.add(current);
+
+    const content = readFileSync(current, "utf8");
+    for (const match of content.matchAll(importPattern)) {
+      const specifier = match[1] ?? match[2];
+      if (!specifier) {
+        continue;
+      }
+
+      const resolved = resolveLocalModule(current, specifier, srcRoot);
+      if (resolved && !visited.has(resolved)) {
+        queue.push(resolved);
+      }
+    }
+  }
+
+  return visited;
 }
 
 beforeEach(() => {
@@ -133,6 +194,17 @@ describe("Supabase clients", () => {
       ).not.toThrow();
     });
 
+    it("throws EnvConfigurationError when public credentials are missing or secret", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
+      await expect(createSupabaseServerClient()).rejects.toThrow(EnvConfigurationError);
+
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", VALID_URL);
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", VALID_SECRET_KEY);
+      await expect(createSupabaseServerClient()).rejects.toThrow(EnvConfigurationError);
+      expect(createServerClientMock).not.toHaveBeenCalled();
+    });
+
     it("rejects invocation from a browser context", async () => {
       vi.stubGlobal("window", {});
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", VALID_URL);
@@ -183,22 +255,39 @@ describe("Supabase clients", () => {
 describe("security boundary guards", () => {
   const repoRoot = process.cwd();
   const srcRoot = path.join(repoRoot, "src");
+  const serverOnlyFiles = new Set([
+    path.normalize(path.join(srcRoot, "lib", "env.server.ts")),
+    path.normalize(path.join(srcRoot, "lib", "supabase", "admin.ts")),
+    path.normalize(path.join(srcRoot, "lib", "supabase", "server.ts")),
+  ]);
 
-  it("keeps browser-safe modules strictly isolated from server-only env and admin client", () => {
-    const browserSafeFiles = [
+  it("enforces compile-time server-only marker on every privileged/server module", () => {
+    for (const filePath of serverOnlyFiles) {
+      const content = readFileSync(filePath, "utf8");
+      expect(content).toMatch(/^\s*import\s+["']server-only["'];?/m);
+    }
+  });
+
+  it("keeps browser-safe modules and their transitive graph isolated from server-only modules", () => {
+    const browserSafeEntrypoints = [
       path.join(srcRoot, "lib", "env.ts"),
       path.join(srcRoot, "lib", "supabase", "client.ts"),
     ];
 
-    for (const filePath of browserSafeFiles) {
-      const content = readFileSync(filePath, "utf8");
-      expect(content).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
-      expect(content).not.toContain("env.server");
-      expect(content).not.toContain("supabase/admin");
+    for (const entryFile of browserSafeEntrypoints) {
+      const reachable = collectTransitiveLocalImports(entryFile, srcRoot);
+      for (const filePath of reachable) {
+        expect(serverOnlyFiles.has(filePath)).toBe(false);
+        const content = readFileSync(filePath, "utf8");
+        expect(content).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+        expect(content).not.toMatch(/["'][^"']*env\.server["']/);
+        expect(content).not.toMatch(/["'][^"']*\/admin["']/);
+        expect(content).not.toMatch(/["'][^"']*\/server["']/);
+      }
     }
   });
 
-  it("ensures no client component or NEXT_PUBLIC_ variable exposes private credentials", () => {
+  it("ensures no client component (direct or transitive) or NEXT_PUBLIC_ variable exposes private credentials", () => {
     const sourceFiles = collectSourceFiles(srcRoot);
 
     for (const filePath of sourceFiles) {
@@ -208,10 +297,12 @@ describe("security boundary guards", () => {
 
       const isClientComponent = /^\s*["']use client["'];?/m.test(content);
       if (isClientComponent) {
-        expect(content).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
-        expect(content).not.toContain("env.server");
-        expect(content).not.toContain("supabase/server");
-        expect(content).not.toContain("supabase/admin");
+        const reachable = collectTransitiveLocalImports(filePath, srcRoot);
+        for (const depPath of reachable) {
+          expect(serverOnlyFiles.has(depPath)).toBe(false);
+          const depContent = readFileSync(depPath, "utf8");
+          expect(depContent).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+        }
       }
     }
   });

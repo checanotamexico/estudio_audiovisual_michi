@@ -5,6 +5,73 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    files: ["src/app/**/*.{ts,tsx}"],
+    ignores: ["src/app/api/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/lib/supabase/admin",
+              message:
+                "No uses createSupabaseAdminClient en capas de UI; usa @/lib/supabase/server (con RLS) o muévelo a una ruta/proceso de backend autorizado.",
+            },
+            {
+              name: "@/lib/env.server",
+              message:
+                "No importes variables privadas de servidor en capas de UI; usa @/lib/env o un servicio de backend dedicado.",
+            },
+          ],
+          patterns: [
+            {
+              group: ["**/supabase/admin", "**/env.server"],
+              message:
+                "No importes módulos privilegiados de servidor desde capas de UI.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/lib/env.ts", "src/lib/supabase/client.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/lib/supabase/admin",
+              message: "Los módulos de navegador nunca deben importar el cliente admin.",
+            },
+            {
+              name: "@/lib/supabase/server",
+              message: "Los módulos de navegador nunca deben importar el cliente SSR.",
+            },
+            {
+              name: "@/lib/env.server",
+              message: "Los módulos de navegador nunca deben importar variables privadas.",
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                "./admin",
+                "./server",
+                "**/supabase/admin",
+                "**/supabase/server",
+                "**/env.server",
+              ],
+              message:
+                "Los módulos aptos para navegador no pueden importar módulos exclusivos de servidor.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "coverage/**"]),
 ]);
 
