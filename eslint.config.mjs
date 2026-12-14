@@ -26,7 +26,10 @@ const eslintConfig = defineConfig([
           ],
           patterns: [
             {
-              group: ["**/supabase/admin", "**/env.server"],
+              group: [
+                "**/supabase/admin",
+                "**/env.server",
+              ],
               message:
                 "No importes módulos privilegiados de servidor desde capas de UI.",
             },
@@ -61,6 +64,16 @@ const eslintConfig = defineConfig([
               name: "@/lib/auth/server",
               message:
                 "Los componentes de cliente no pueden importar utilidades server-only de autenticación.",
+            },
+            {
+              name: "@/lib/studio/server",
+              message:
+                "Los componentes de cliente no pueden importar servicios server-only del estudio de personajes.",
+            },
+            {
+              name: "@/lib/storage/local-adapter",
+              message:
+                "Los componentes de cliente no pueden importar el adaptador de almacenamiento local.",
             },
             {
               name: "@/lib/dossier/server",
