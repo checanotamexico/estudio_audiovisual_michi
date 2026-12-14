@@ -184,11 +184,12 @@ ALTER TABLE public.news_verifications
   REFERENCES public.production_jobs(id)
   ON DELETE RESTRICT;
 
--- Helper: verifica si una character_version está habilitada para producción (DOC-06 vigente).
+-- Helper: verifica si una character_version está habilitada para producción (DOC-06 vigente / CR-05).
 CREATE OR REPLACE FUNCTION public.is_character_version_production_ready(p_character_version_id uuid)
 RETURNS boolean
 LANGUAGE sql
 STABLE
+SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
   SELECT EXISTS (
@@ -205,11 +206,12 @@ AS $$
   );
 $$;
 
--- Helper: valida elenco completo de una edición al aprobar escaleta o ensamblar.
+-- Helper: valida elenco completo de una edición al aprobar escaleta o ensamblar (CR-05).
 CREATE OR REPLACE FUNCTION public.validate_edition_rundown_roster(p_edition_id uuid)
 RETURNS void
 LANGUAGE plpgsql
 STABLE
+SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
@@ -351,6 +353,35 @@ CREATE TRIGGER trg_rundown_segments_rules
   BEFORE INSERT OR UPDATE ON public.rundown_segments
   FOR EACH ROW
   EXECUTE FUNCTION public.guard_rundown_segments_rules();
+
+-- CR-03: Impide mutar o eliminar segmentos de escaleta una vez aprobada o fuera de borrador/preparación.
+CREATE OR REPLACE FUNCTION public.guard_rundown_segments_lock()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_edition_id uuid;
+  v_edition public.editions%ROWTYPE;
+BEGIN
+  v_edition_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.edition_id ELSE NEW.edition_id END;
+  SELECT * INTO v_edition FROM public.editions WHERE id = v_edition_id;
+
+  IF v_edition.rundown_gate = 'approved'
+     OR v_edition.status IN ('assembled', 'qa', 'awaiting_final_approval', 'approved', 'published', 'partial_publication') THEN
+    RAISE EXCEPTION 'No se permite modificar ni eliminar rundown_segments tras aprobar la escaleta o iniciar ensamblaje (%).',
+      v_edition.code
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+CREATE TRIGGER trg_rundown_segments_lock
+  BEFORE INSERT OR UPDATE OR DELETE ON public.rundown_segments
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_rundown_segments_lock();
 
 -- Trigger en production_jobs: bloquea producción de ediciones especiales sin proposal_gate = 'approved'.
 CREATE OR REPLACE FUNCTION public.guard_production_jobs_special_proposal()

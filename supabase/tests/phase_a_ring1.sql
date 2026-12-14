@@ -139,6 +139,18 @@ BEGIN
     RAISE EXCEPTION 'T-09a FALLO: service_role o anon tiene EXECUTE en RPC de aprobación/revocación.';
   END IF;
 
+  -- anon sin EXECUTE en NINGUNA función del esquema public (CR-01).
+  FOR v_fn IN
+    SELECT p.oid, p.proname
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+  LOOP
+    IF has_function_privilege('anon', v_fn.oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'T-09a FALLO (CR-01): anon tiene EXECUTE en función public.%', v_fn.proname;
+    END IF;
+  END LOOP;
+
   -- T-13: Todas las SECURITY DEFINER en public fijan search_path = pg_catalog, public.
   FOR v_fn IN
     SELECT p.proname, p.proconfig
@@ -532,6 +544,15 @@ BEGIN
 
   PERFORM public.record_editorial_decision('edition_rundown', v_ed_daily, 'approved');
 
+  -- CR-03: Bloquear mutación o borrado de rundown_segments tras aprobar escaleta.
+  v_failed := false;
+  BEGIN
+    DELETE FROM public.rundown_segments WHERE id = v_seg_cat02;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN RAISE EXCEPTION 'CR-03 FALLO: permitió eliminar rundown_segment tras aprobar escaleta.'; END IF;
+
   -- Especial con personaje fuera de approved_character_codes (CAT-04 no autorizado).
   v_failed := false;
   BEGIN
@@ -854,7 +875,24 @@ BEGIN
       reconciled_at = now(),
       published_at = now()
   WHERE id = v_pub2_id;
-  RAISE NOTICE 'T-20a, T-20b y T-20c OK.';
+
+  -- CR-04: Monotonicidad de post_publish_revocation y estados terminales.
+  v_failed := false;
+  BEGIN
+    UPDATE public.publications SET post_publish_revocation = false WHERE id = v_pub2_id;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN RAISE EXCEPTION 'CR-04 FALLO: permitió revertir post_publish_revocation a false.'; END IF;
+
+  v_failed := false;
+  BEGIN
+    UPDATE public.publications SET status = 'retrying' WHERE id = v_pub2_id;
+  EXCEPTION WHEN check_violation OR insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN RAISE EXCEPTION 'CR-04 FALLO: permitió regresar publicación desde estado terminal.'; END IF;
+  RAISE NOTICE 'T-20a, T-20b, T-20c y CR-04 OK.';
 
   -- T-03d (H-03): Revocación DOC-06 posterior a aprobación completa de CAT-02 v2.
   EXECUTE 'RESET ROLE';

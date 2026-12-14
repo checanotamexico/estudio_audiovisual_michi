@@ -277,6 +277,7 @@ CREATE OR REPLACE FUNCTION public.compute_approval_package_sha256(p_package_id u
 RETURNS text
 LANGUAGE sql
 STABLE
+SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
   SELECT pg_catalog.encode(
@@ -750,6 +751,18 @@ BEGIN
     v_new_gate := CASE WHEN NEW.exception_approval_id IS NULL THEN 'awaiting_approval' ELSE 'approved' END;
     v_old_app_id := OLD.exception_approval_id; v_new_app_id := NEW.exception_approval_id;
   ELSIF TG_TABLE_NAME = 'editions' THEN
+    -- CR-03: Proteger transiciones de status frente a service_role y ediciones ya publicadas.
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      IF OLD.status = 'published' THEN
+        RAISE EXCEPTION 'No se permite alterar el estado de una edición ya publicada (%).', OLD.code
+          USING ERRCODE = '42501';
+      END IF;
+      IF NEW.status = 'approved' AND NOT public.is_active_admin() THEN
+        RAISE EXCEPTION 'Solo un administrador humano autenticado activo puede marcar una edición como approved.'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
     IF NEW.proposal_gate IS DISTINCT FROM OLD.proposal_gate
        OR NEW.proposal_approval_id IS DISTINCT FROM OLD.proposal_approval_id
        OR NEW.rundown_gate IS DISTINCT FROM OLD.rundown_gate
@@ -1035,6 +1048,23 @@ BEGIN
     IF NOT public.deliverable_has_valid_doc06_characters(v_dv.id) THEN
       RAISE EXCEPTION 'No se puede publicar un entregable con personaje cuya gobernanza DOC-06 fue revocada.'
         USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  -- CR-04: Monotonicidad de estados terminales y post_publish_revocation en publications.
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.post_publish_revocation = true AND NEW.post_publish_revocation = false THEN
+      RAISE EXCEPTION 'post_publish_revocation es monotónico y no puede revertirse a false.'
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF OLD.status IN ('published', 'published_after_revocation', 'cancelled')
+       AND NEW.status IS DISTINCT FROM OLD.status THEN
+      IF NOT (OLD.status = 'published' AND NEW.status = 'published_after_revocation') THEN
+        RAISE EXCEPTION 'No se permite regresar una publicación desde el estado terminal % hacia %.',
+          OLD.status, NEW.status
+          USING ERRCODE = '23514';
+      END IF;
     END IF;
   END IF;
 

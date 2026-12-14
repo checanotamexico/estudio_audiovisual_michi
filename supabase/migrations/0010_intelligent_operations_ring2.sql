@@ -533,6 +533,199 @@ BEGIN
 END;
 $$;
 
+-- CR-02: Actualizar revoke_editorial_approval() para soportar revocación de reply_draft en Anillo 2.
+CREATE OR REPLACE FUNCTION public.revoke_editorial_approval(
+  p_approval_id uuid,
+  p_rationale text
+)
+RETURNS public.editorial_approvals
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_admin_id uuid;
+  v_orig public.editorial_approvals%ROWTYPE;
+  v_revoked public.editorial_approvals%ROWTYPE;
+  v_pub public.publications%ROWTYPE;
+  v_item record;
+  v_news_id uuid;
+BEGIN
+  v_admin_id := public.current_admin_profile_id();
+  IF v_admin_id IS NULL THEN
+    RAISE EXCEPTION 'Solo un administrador humano autenticado activo puede revocar aprobaciones.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_rationale IS NULL OR length(trim(p_rationale)) = 0 THEN
+    RAISE EXCEPTION 'La revocación exige un motivo (rationale) no vacío.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_orig FROM public.editorial_approvals WHERE id = p_approval_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Aprobación no encontrada: %.', p_approval_id USING ERRCODE = '23503';
+  END IF;
+
+  INSERT INTO public.editorial_approvals (
+    approval_scope,
+    news_item_id,
+    edition_id,
+    character_version_id,
+    script_version_id,
+    capsule_version_id,
+    deliverable_version_id,
+    approval_package_id,
+    qa_check_id,
+    editorial_correction_id,
+    reply_draft_id,
+    revokes_approval_id,
+    target_version_number,
+    target_sha256,
+    decision,
+    decided_by,
+    rationale
+  ) VALUES (
+    v_orig.approval_scope,
+    v_orig.news_item_id,
+    v_orig.edition_id,
+    v_orig.character_version_id,
+    v_orig.script_version_id,
+    v_orig.capsule_version_id,
+    v_orig.deliverable_version_id,
+    v_orig.approval_package_id,
+    v_orig.qa_check_id,
+    v_orig.editorial_correction_id,
+    v_orig.reply_draft_id,
+    v_orig.id,
+    v_orig.target_version_number,
+    v_orig.target_sha256,
+    'revoked',
+    v_admin_id,
+    p_rationale
+  )
+  RETURNING * INTO v_revoked;
+
+  IF v_orig.approval_scope = 'deliverable_final' THEN
+    UPDATE public.deliverable_versions
+    SET approval_gate = 'awaiting_approval', final_approval_id = NULL
+    WHERE id = v_orig.deliverable_version_id AND final_approval_id = v_orig.id;
+
+    UPDATE public.editions
+    SET approved_final_version_id = NULL,
+        status = CASE WHEN status = 'approved' THEN 'awaiting_final_approval' ELSE status END
+    WHERE approved_final_version_id = v_orig.deliverable_version_id;
+  ELSIF v_orig.approval_scope = 'approval_package' THEN
+    UPDATE public.approval_packages
+    SET approval_gate = 'awaiting_approval', approval_id = NULL
+    WHERE id = v_orig.approval_package_id AND approval_id = v_orig.id;
+
+    FOR v_item IN SELECT * FROM public.approval_package_items WHERE package_id = v_orig.approval_package_id LOOP
+      IF v_item.capsule_version_id IS NOT NULL THEN
+        UPDATE public.capsule_versions
+        SET approval_gate = 'awaiting_approval', approval_id = NULL
+        WHERE id = v_item.capsule_version_id AND approval_id = v_orig.id;
+      ELSIF v_item.deliverable_version_id IS NOT NULL THEN
+        UPDATE public.deliverable_versions
+        SET approval_gate = 'awaiting_approval', final_approval_id = NULL
+        WHERE id = v_item.deliverable_version_id AND final_approval_id = v_orig.id;
+
+        UPDATE public.editions
+        SET approved_final_version_id = NULL,
+            status = CASE WHEN status = 'approved' THEN 'awaiting_final_approval' ELSE status END
+        WHERE approved_final_version_id = v_item.deliverable_version_id;
+      END IF;
+    END LOOP;
+  ELSIF v_orig.approval_scope = 'capsule_version' THEN
+    UPDATE public.capsule_versions
+    SET approval_gate = 'awaiting_approval', approval_id = NULL
+    WHERE id = v_orig.capsule_version_id AND approval_id = v_orig.id;
+  ELSIF v_orig.approval_scope = 'script_version' THEN
+    UPDATE public.script_versions
+    SET approval_gate = 'awaiting_approval', approval_id = NULL
+    WHERE id = v_orig.script_version_id AND approval_id = v_orig.id;
+  ELSIF v_orig.approval_scope = 'character_version' THEN
+    UPDATE public.character_versions
+    SET approval_gate = 'awaiting_approval', approval_id = NULL
+    WHERE id = v_orig.character_version_id AND approval_id = v_orig.id;
+  ELSIF v_orig.approval_scope = 'news_selection' THEN
+    UPDATE public.news_items
+    SET selection_gate = 'awaiting_approval', selection_approval_id = NULL
+    WHERE id = v_orig.news_item_id AND selection_approval_id = v_orig.id;
+  ELSIF v_orig.approval_scope = 'reply_draft' THEN
+    UPDATE public.reply_drafts
+    SET approval_gate = 'awaiting_approval', approval_id = NULL
+    WHERE id = v_orig.reply_draft_id AND approval_id = v_orig.id;
+  END IF;
+
+  FOR v_pub IN
+    SELECT * FROM public.publications
+    WHERE final_approval_id = v_orig.id
+    FOR UPDATE
+  LOOP
+    IF v_pub.status IN ('prepared', 'authorized', 'retrying', 'error', 'dispatch_claimed') THEN
+      UPDATE public.publications
+      SET status = 'cancelled',
+          revocation_approval_id = v_revoked.id,
+          revocation_requested_at = now()
+      WHERE id = v_pub.id;
+
+      IF v_pub.dispatch_job_id IS NOT NULL THEN
+        UPDATE public.production_jobs
+        SET status = 'cancelled',
+            error_code = 'APPROVAL_REVOKED',
+            error_message = 'Cancelado antes del compromiso de despacho por revocación editorial.'
+        WHERE id = v_pub.dispatch_job_id AND status IN ('queued', 'paused');
+      END IF;
+    ELSIF v_pub.status IN ('dispatching_http', 'reconciliation_required') THEN
+      UPDATE public.publications
+      SET revocation_approval_id = v_revoked.id,
+          revocation_requested_at = COALESCE(revocation_requested_at, now())
+      WHERE id = v_pub.id;
+    ELSIF v_pub.status IN ('published', 'published_after_revocation') THEN
+      UPDATE public.publications
+      SET revocation_approval_id = v_revoked.id,
+          revocation_requested_at = COALESCE(revocation_requested_at, now()),
+          post_publish_revocation = true
+      WHERE id = v_pub.id;
+
+      SELECT rs.news_item_id INTO v_news_id
+      FROM public.deliverable_versions dv
+      JOIN public.rundown_segments rs ON rs.edition_id = dv.edition_id
+      WHERE dv.id = v_pub.deliverable_version_id AND rs.news_item_id IS NOT NULL
+      ORDER BY rs.position ASC
+      LIMIT 1;
+
+      IF v_news_id IS NOT NULL THEN
+        INSERT INTO public.editorial_corrections (
+          news_item_id, affected_publication_id, detected_update_summary, proposed_action, status
+        ) VALUES (
+          v_news_id,
+          v_pub.id,
+          'Revocación editorial posterior a publicación: ' || p_rationale,
+          'Verificar publicación remota y ejecutar retiro manual / aclaración con evidencia.',
+          'proposed'
+        );
+      END IF;
+    END IF;
+  END LOOP;
+
+  INSERT INTO public.audit_events (
+    actor_type, actor_id, action, entity_type, entity_id, version_ref, after_state, reason
+  ) VALUES (
+    'admin',
+    v_admin_id,
+    'editorial.approval_revoked',
+    'editorial_approvals',
+    v_revoked.id,
+    v_orig.id::text,
+    jsonb_build_object('revoked_approval_id', v_orig.id, 'scope', v_orig.approval_scope),
+    p_rationale
+  );
+
+  RETURN v_revoked;
+END;
+$$;
+
 -- =============================================================================
 -- CAPA A: Privilegios SQL mínimos para las 6 tablas del Anillo 2
 -- =============================================================================
@@ -569,11 +762,18 @@ GRANT UPDATE (status) ON public.notifications TO authenticated;
 GRANT UPDATE (draft_text, sent_manually_at) ON public.reply_drafts TO authenticated;
 GRANT UPDATE (restore_tested_at, restore_test_result, verified_by) ON public.backup_records TO authenticated, service_role;
 
--- Reconfirmar que record_editorial_decision sigue revocado a PUBLIC, anon y service_role.
-REVOKE ALL ON FUNCTION public.record_editorial_decision(text, uuid, text, int, text, text)
-  FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION public.record_editorial_decision(text, uuid, text, int, text, text)
-  TO authenticated;
+-- Reconfirmar privilegios de funciones creadas o reemplazadas en 0010 (CR-01 / H-05).
+REVOKE ALL ON FUNCTION
+  public.guard_reply_drafts_approval_columns(),
+  public.guard_reply_drafts_insert(),
+  public.record_editorial_decision(text, uuid, text, int, text, text),
+  public.revoke_editorial_approval(uuid, text)
+FROM PUBLIC, anon, authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION
+  public.record_editorial_decision(text, uuid, text, int, text, text),
+  public.revoke_editorial_approval(uuid, text)
+TO authenticated;
 
 -- =============================================================================
 -- CAPA B: Políticas RLS para las 6 tablas del Anillo 2 (solo roles sin BYPASSRLS: anon y authenticated)

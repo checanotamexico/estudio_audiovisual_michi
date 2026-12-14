@@ -75,11 +75,21 @@ BEGIN
     RAISE EXCEPTION 'T-24a FALLO: columnas de autorización en reply_drafts tienen UPDATE directo.';
   END IF;
 
-  IF has_function_privilege('service_role', 'public.record_editorial_decision(text,uuid,text,int,text,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'T-24a FALLO: service_role recuperó EXECUTE sobre record_editorial_decision tras 0010.';
+  IF has_function_privilege('service_role', 'public.record_editorial_decision(text,uuid,text,int,text,text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.revoke_editorial_approval(uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'T-24a FALLO: service_role recuperó EXECUTE sobre RPC de aprobación/revocación tras 0010.';
   END IF;
 
-  RAISE NOTICE 'T-24a OK (Capa A privilegios SQL en las 6 tablas del Anillo 2).';
+  -- CR-01: Verificar que ninguna función de public (incluidas las nuevas de 0010) tenga EXECUTE para anon.
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND has_function_privilege('anon', p.oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'T-24a FALLO (CR-01): alguna función en public tiene EXECUTE para anon tras 0010.';
+  END IF;
+
+  RAISE NOTICE 'T-24a OK (Capa A privilegios SQL en las 6 tablas del Anillo 2 + funciones).';
 END;
 $$;
 
@@ -339,7 +349,17 @@ BEGIN
   IF (SELECT approval_gate FROM public.reply_drafts WHERE id = v_draft_id) <> 'approved' THEN
     RAISE EXCEPTION 'T-25 FALLO: aprobación humana de reply_draft no se propagó.';
   END IF;
-  RAISE NOTICE 'T-25 OK.';
+
+  -- CR-02: Verificar revocación de aprobación de reply_draft mediante revoke_editorial_approval().
+  PERFORM public.revoke_editorial_approval(
+    (SELECT approval_id FROM public.reply_drafts WHERE id = v_draft_id),
+    'Ajuste de tono antes de enviar manualmente'
+  );
+  IF (SELECT approval_gate FROM public.reply_drafts WHERE id = v_draft_id) <> 'awaiting_approval'
+     OR (SELECT approval_id FROM public.reply_drafts WHERE id = v_draft_id) IS NOT NULL THEN
+    RAISE EXCEPTION 'T-25/CR-02 FALLO: revocación de reply_draft no revirtió approval_gate y approval_id.';
+  END IF;
+  RAISE NOTICE 'T-25 y CR-02 OK.';
 
   -- T-26: Costos altos en cost_ledger NO bloquean encolar nuevos production_jobs.
   INSERT INTO public.production_jobs (edition_id, job_type, idempotency_key)

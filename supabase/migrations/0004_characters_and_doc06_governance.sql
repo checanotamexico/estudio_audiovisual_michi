@@ -116,11 +116,12 @@ ALTER TABLE public.media_assets
   REFERENCES public.characters(id)
   ON DELETE RESTRICT;
 
--- Helper de cálculo exacto de gobernanza DOC-06 vigente sobre una versión concreta (H-03).
+-- Helper de cálculo exacto de gobernanza DOC-06 vigente sobre una versión concreta (H-03 / CR-05).
 CREATE OR REPLACE FUNCTION public.has_complete_doc06_governance(p_character_version_id uuid)
 RETURNS boolean
 LANGUAGE sql
 STABLE
+SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
   SELECT (

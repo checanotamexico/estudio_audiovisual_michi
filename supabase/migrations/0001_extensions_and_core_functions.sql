@@ -3,7 +3,11 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
--- Revocar privilegios heredados por defecto en futuros objetos del esquema public (H-05).
+-- Revocar privilegios heredados por defecto en futuros objetos (H-05 / CR-01).
+-- En PostgreSQL la revocación de EXECUTE a PUBLIC en funciones debe ser global para anular el default integrado.
+ALTER DEFAULT PRIVILEGES
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated, service_role;
 
