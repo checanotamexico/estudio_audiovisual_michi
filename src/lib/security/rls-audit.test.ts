@@ -38,6 +38,19 @@ const EXPECTED_MVP_TABLES = [
   "backup_records",
 ] as const;
 
+const EXPECTED_US007_DOSSIER_TABLES = [
+  "editorial_dossiers",
+  "editorial_dossier_versions",
+  "editorial_dossier_sources",
+  "editorial_dossier_claims",
+  "editorial_dossier_evidences",
+] as const;
+
+const ALL_EXPECTED_TABLES = [
+  ...EXPECTED_MVP_TABLES,
+  ...EXPECTED_US007_DOSSIER_TABLES,
+] as const;
+
 function readAllMigrations(): Array<{ name: string; sql: string }> {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith(".sql"))
@@ -52,14 +65,14 @@ describe("US-006 Invariantes estáticas de seguridad y RLS sobre migraciones", (
   const migrations = readAllMigrations();
   const fullSql = migrations.map((m) => `-- FILE: ${m.name}\n${m.sql}`).join("\n\n");
 
-  it("define exactamente las 30 tablas MVP en public y habilita RLS en todas ellas", () => {
+  it("define todas las tablas MVP (30 base US-005/006 + 5 expediente US-007) en public y habilita RLS en todas ellas", () => {
     const createdTables = new Set<string>();
     for (const match of fullSql.matchAll(/CREATE\s+TABLE\s+public\.([a-z0-9_]+)/gi)) {
       createdTables.add(match[1]);
     }
 
-    expect(createdTables.size).toBe(30);
-    for (const table of EXPECTED_MVP_TABLES) {
+    expect(createdTables.size).toBe(ALL_EXPECTED_TABLES.length);
+    for (const table of ALL_EXPECTED_TABLES) {
       expect(createdTables.has(table)).toBe(true);
       const rlsPattern = new RegExp(
         `ALTER\\s+TABLE\\s+public\\.${table}\\s+ENABLE\\s+ROW\\s+LEVEL\\s+SECURITY\\s*;`,

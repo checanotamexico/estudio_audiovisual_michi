@@ -63,6 +63,16 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar utilidades server-only de autenticación.",
             },
             {
+              name: "@/lib/dossier/server",
+              message:
+                "Los componentes de cliente no pueden importar servicios server-only del expediente editorial.",
+            },
+            {
+              name: "@/lib/dossier/http",
+              message:
+                "Los componentes de cliente no pueden importar helpers server-only de API del expediente editorial.",
+            },
+            {
               name: "@/lib/editorial/server",
               message:
                 "Los componentes de cliente no pueden importar servicios server-only editoriales.",
@@ -71,6 +81,16 @@ const eslintConfig = defineConfig([
               name: "@/lib/editorial/http",
               message:
                 "Los componentes de cliente no pueden importar helpers server-only de API editorial.",
+            },
+            {
+              name: "@/lib/studio/server",
+              message:
+                "Los componentes de cliente no pueden importar servicios server-only del estudio.",
+            },
+            {
+              name: "@/lib/storage/local-adapter",
+              message:
+                "Los componentes de cliente no pueden importar adaptadores de almacenamiento de servidor.",
             },
             {
               name: "@/lib/env.server",
@@ -85,8 +105,12 @@ const eslintConfig = defineConfig([
                 "**/supabase/server",
                 "**/supabase/proxy",
                 "**/auth/server",
+                "**/dossier/server",
+                "**/dossier/http",
                 "**/editorial/server",
                 "**/editorial/http",
+                "**/studio/server",
+                "**/storage/local-adapter",
                 "**/env.server",
               ],
               message:
