@@ -50,6 +50,21 @@ const EXPECTED_US010_NEWS_TABLES = [
   "news_source_fetch_logs",
 ] as const;
 
+const EXPECTED_US011_EVALUATION_TABLES = [
+  "editorial_evaluation_weight_configs",
+  "news_editorial_evaluations",
+] as const;
+
+const EXPECTED_US012_VERIFICATION_TABLES = [
+  "editorial_verification_policies",
+  "dossier_verification_reports",
+] as const;
+
+const EXPECTED_US013_NO_FILLER_TABLES = [
+  "editorial_section_coverage_policies",
+  "rundown_coverage_proposals",
+] as const;
+
 const EXPECTED_US018_SCENERY_TABLES = [
   "studio_scenery_items",
   "studio_scenery_versions",
@@ -60,6 +75,9 @@ const ALL_EXPECTED_TABLES = [
   ...EXPECTED_MVP_TABLES,
   ...EXPECTED_US007_DOSSIER_TABLES,
   ...EXPECTED_US010_NEWS_TABLES,
+  ...EXPECTED_US011_EVALUATION_TABLES,
+  ...EXPECTED_US012_VERIFICATION_TABLES,
+  ...EXPECTED_US013_NO_FILLER_TABLES,
   ...EXPECTED_US018_SCENERY_TABLES,
 ] as const;
 
@@ -77,12 +95,13 @@ describe("US-006 Invariantes estáticas de seguridad y RLS sobre migraciones", (
   const migrations = readAllMigrations();
   const fullSql = migrations.map((m) => `-- FILE: ${m.name}\n${m.sql}`).join("\n\n");
 
-  it("define todas las tablas MVP (30 base US-005/006 + 5 expediente US-007) en public y habilita RLS en todas ellas", () => {
+  it("define todas las tablas del esquema en public (45 totales: US-005/006, US-007, US-010..013 y US-018) y habilita RLS en todas ellas", () => {
     const createdTables = new Set<string>();
     for (const match of fullSql.matchAll(/CREATE\s+TABLE\s+public\.([a-z0-9_]+)/gi)) {
       createdTables.add(match[1]);
     }
 
+    expect(ALL_EXPECTED_TABLES.length).toBe(45);
     expect(createdTables.size).toBe(ALL_EXPECTED_TABLES.length);
     for (const table of ALL_EXPECTED_TABLES) {
       expect(createdTables.has(table)).toBe(true);

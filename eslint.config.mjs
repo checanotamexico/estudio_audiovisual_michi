@@ -86,6 +86,11 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar servicios server-only del expediente editorial.",
             },
             {
+              name: "@/lib/dossier/verification-server",
+              message:
+                "Los componentes de cliente no pueden importar el servicio server-only de verificación de fuentes.",
+            },
+            {
               name: "@/lib/dossier/http",
               message:
                 "Los componentes de cliente no pueden importar helpers server-only de API del expediente editorial.",
@@ -106,6 +111,11 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar servicios server-only del Centro de Noticias.",
             },
             {
+              name: "@/lib/news/evaluation-server",
+              message:
+                "Los componentes de cliente no pueden importar el servicio server-only de evaluación editorial.",
+            },
+            {
               name: "@/lib/news/http",
               message:
                 "Los componentes de cliente no pueden importar helpers server-only de API del Centro de Noticias.",
@@ -114,6 +124,11 @@ const eslintConfig = defineConfig([
               name: "@/lib/news/worker",
               message:
                 "Los componentes de cliente no pueden importar el worker privilegiado del Centro de Noticias.",
+            },
+            {
+              name: "@/lib/rundown/coverage-server",
+              message:
+                "Los componentes de cliente no pueden importar el servicio server-only de control de escaleta.",
             },
             {
               name: "@/lib/env.server",
@@ -129,12 +144,15 @@ const eslintConfig = defineConfig([
                 "**/supabase/proxy",
                 "**/auth/server",
                 "**/dossier/server",
+                "**/dossier/verification-server",
                 "**/dossier/http",
                 "**/editorial/server",
                 "**/editorial/http",
                 "**/news/server",
+                "**/news/evaluation-server",
                 "**/news/http",
                 "**/news/worker",
+                "**/rundown/coverage-server",
                 "**/studio/server",
                 "**/scenery/server",
                 "**/storage/local-adapter",

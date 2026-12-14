@@ -1,6 +1,6 @@
--- 0015_studio_environments_and_props.sql
--- US-018: Gestión de escenarios, entornos y utilería audiovisual (3 tablas -> 39 totales).
--- Justificación: ninguna tabla existente en 0001..0014 modela entidades gobernadas de escenarios/entornos
+-- 0018_studio_environments_and_props.sql
+-- US-018: Gestión de escenarios, entornos y utilería audiovisual (3 tablas -> 45 totales sobre 0001..0017).
+-- Justificación: ninguna tabla existente en 0001..0017 modela entidades gobernadas de escenarios/entornos
 -- ni utilería con versionado inmutable, aprobación humana vía editorial_approvals y asociaciones
 -- estructuradas entre escenarios, utilería, personajes y secciones.
 -- Reutiliza: public.media_assets, public.characters, public.admin_profiles, public.audit_events,

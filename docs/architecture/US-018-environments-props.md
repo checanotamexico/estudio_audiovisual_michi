@@ -2,12 +2,12 @@
 
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Rama:** `feature/us-018-environments-props`  
-**Base de integración:** `origin/main` (`9060466`, incluyendo US-007, US-008, US-010 y Fase 3 Bloque 1 `US-015`/`US-016`/`US-017`)  
-**Migración incorporada:** `supabase/migrations/0015_studio_environments_and_props.sql` (3 tablas → 39 tablas totales)
+**Base de integración:** `origin/main` (`d6d1b9d`, incluyendo US-007, US-008, US-010, US-011, US-012, US-013 y Fase 3 Bloque 1 `US-015`/`US-016`/`US-017`)  
+**Migración incorporada:** `supabase/migrations/0018_studio_environments_and_props.sql` (3 tablas → 45 tablas totales)
 
 ---
 
-## 1. Diagnóstico de Fase 1 — Qué se reutiliza y justificación de la migración `0015`
+## 1. Diagnóstico de Fase 1 — Qué se reutiliza y justificación de la migración `0018`
 
 ### 1.1 Componentes reutilizados sin duplicación
 - **Autenticación y sesión SSR (`US-003`):** `requireAdminSession`, `getAdminAuthContext`, `createSupabaseServerClient`, prefijos `/admin` y `/api/admin`.
@@ -16,14 +16,14 @@
 - **Almacenamiento desacoplado (`US-016` Opción B):** `MediaStorageAdapter`, `LocalDeterministicStorageAdapter` (`isProductive = false`, 8 MB máximo, `existsInLocalMemory`), `StorageStatusBanner` y la tabla `public.media_assets`.
 - **Catálogo oficial de personajes (`US-015`):** `public.characters` (`CAT-01`–`CAT-08`) y `public.audit_events`.
 
-### 1.2 Justificación técnica indispensable de `0015_studio_environments_and_props.sql`
-En `0001`–`0014` no existía ninguna entidad para escenarios/entornos ni mobiliario/utilería: `media_assets` almacena archivos binarios individuales (`storage_key`, `sha256`, `mime_type`), pero carece de identidad de catálogo, clasificación (`interior_scene`, `exterior_scene`, `tv_set`, `urban_regional_ambient`, `furniture`, `prop_object`, `decorative_element`, `ambient_element`), versionado inmutable con `spec_sha256`, ciclo de vida (`draft`/`active`/`archived`), activación condicionada a aprobación humana y asociaciones tipadas entre escenarios, utilería, personajes y secciones.
+### 1.2 Justificación técnica indispensable de `0018_studio_environments_and_props.sql`
+En `0001`–`0017` no existía ninguna entidad para escenarios/entornos ni mobiliario/utilería: `media_assets` almacena archivos binarios individuales (`storage_key`, `sha256`, `mime_type`), pero carece de identidad de catálogo, clasificación (`interior_scene`, `exterior_scene`, `tv_set`, `urban_regional_ambient`, `furniture`, `prop_object`, `decorative_element`, `ambient_element`), versionado inmutable con `spec_sha256`, ciclo de vida (`draft`/`active`/`archived`), activación condicionada a aprobación humana y asociaciones tipadas entre escenarios, utilería, personajes y secciones.
 
-Siguiendo exactamente el patrón evolutivo de `0010_intelligent_operations_ring2.sql` (que agregó `reply_draft_id` a `editorial_approvals`), `0015` incorpora 3 tablas y extiende `editorial_approvals` con `scenery_version_id` y ámbito `'scenery_version'` sin modificar migraciones históricas ni alterar US-007 ni US-008.
+Siguiendo exactamente el patrón evolutivo de `0010_intelligent_operations_ring2.sql` (que agregó `reply_draft_id` a `editorial_approvals`), `0018` incorpora 3 tablas y extiende `editorial_approvals` con `scenery_version_id` y ámbito `'scenery_version'` sin modificar migraciones históricas ni alterar US-007 ni US-008.
 
 ---
 
-## 2. Modelo de datos y gobierno (`0015_studio_environments_and_props.sql`)
+## 2. Modelo de datos y gobierno (`0018_studio_environments_and_props.sql`)
 
 | Tabla | Propósito | Invariantes clave |
 |---|---|---|

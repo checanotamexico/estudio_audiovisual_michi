@@ -406,7 +406,7 @@ export function SceneryDetailWorkspace({
 
               {selectedVersion.isEligibleForActivation &&
               item.activeVersionId !== selectedVersion.id ? (
-                <form action={activateAction}>
+                <form key={`activate-${selectedVersion.id}`} action={activateAction}>
                   <input type="hidden" name="sceneryItemId" value={item.id} />
                   <input type="hidden" name="sceneryCode" value={item.code} />
                   <input
@@ -658,6 +658,7 @@ export function SceneryDetailWorkspace({
 
             {selectedVersion.activeApproval ? (
               <form
+                key={`revoke-${selectedVersion.id}`}
                 action={revokeAction}
                 className="space-y-2 border-t border-white/10 pt-3"
               >
@@ -692,6 +693,7 @@ export function SceneryDetailWorkspace({
               </form>
             ) : selectedVersion.approvalGate === "awaiting_approval" ? (
               <form
+                key={`decision-${selectedVersion.id}`}
                 action={decisionAction}
                 className="space-y-3 border-t border-white/10 pt-3"
               >

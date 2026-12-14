@@ -4,6 +4,17 @@ import { revalidatePath } from "next/cache";
 import { ADMIN_NEWS_PATH } from "@/lib/auth/routes";
 import { getAdminAuthContext } from "@/lib/auth/server";
 import {
+  EVALUATION_DIMENSIONS,
+  EVALUATION_RUBRIC_VERSION,
+  evaluateNewsRequestSchema,
+  updateEvaluationWeightsSchema,
+  type EvaluationWeights,
+} from "@/lib/news/evaluation";
+import {
+  createEvaluationWeightsVersion,
+  evaluateNewsItems,
+} from "@/lib/news/evaluation-server";
+import {
   createNewsSourceSchema,
   triggerResearchRunSchema,
   type NewsActionState,
@@ -172,5 +183,96 @@ export async function runNewsResearchAction(
     status: "success",
     message: `Corrida ${res.data.status}: ${res.data.itemsCreated} nuevas, ${res.data.itemsDeduplicated} duplicadas agrupadas, ${res.data.sourcesFailed} fuente(s) con error.`,
     jobId: res.data.jobId,
+  };
+}
+
+export async function evaluateNewsItemsAction(
+  _prev: NewsActionState,
+  formData: FormData,
+): Promise<NewsActionState> {
+  const newsItemId = readString(formData, "newsItemId");
+  const forceReevaluate = readString(formData, "forceReevaluate") === "true";
+
+  const parsed = evaluateNewsRequestSchema.safeParse({
+    newsItemIds: newsItemId ? [newsItemId] : undefined,
+    forceReevaluate,
+    useLlm: false,
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "validation_error",
+      message: parsed.error.issues[0]?.message ?? "Parámetros de evaluación inválidos.",
+    };
+  }
+
+  const ctx = await resolveAdminNewsActionContext();
+  if (!ctx.ok) return ctx.state;
+
+  const res = await evaluateNewsItems(ctx.supabase, parsed.data, {
+    actorType: "admin",
+    adminProfileId: ctx.adminProfileId,
+  });
+
+  if (!res.ok) {
+    return {
+      status: res.statusCode === 403 ? "forbidden" : "error",
+      message: res.message,
+    };
+  }
+
+  revalidatePath(ADMIN_NEWS_PATH);
+  return {
+    status: "success",
+    message: `Evaluación v-pesos ${res.data.weightConfigVersion}: ${res.data.evaluatedCount} evaluada(s), ${res.data.skippedUpToDateCount} al día, ${res.data.lowReliabilityCount} marcada(s) como baja_confiabilidad. Ninguna fue aprobada automáticamente.`,
+  };
+}
+
+export async function saveEvaluationWeightsAction(
+  _prev: NewsActionState,
+  formData: FormData,
+): Promise<NewsActionState> {
+  const weightsObj: Record<string, number> = {};
+  for (const key of EVALUATION_DIMENSIONS) {
+    const rawPct = readString(formData, `weight_${key}`);
+    const pct = rawPct !== null ? Number(rawPct) : NaN;
+    weightsObj[key] = Number.isFinite(pct) ? Number((pct / 100).toFixed(4)) : -1;
+  }
+
+  const parsed = updateEvaluationWeightsSchema.safeParse({
+    weights: weightsObj as EvaluationWeights,
+    changeReason: readString(formData, "changeReason") ?? "",
+    rubricVersion: EVALUATION_RUBRIC_VERSION,
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "validation_error",
+      message:
+        parsed.error.issues[0]?.message ??
+        "Los 7 pesos deben sumar exactamente 100% y documentar el motivo del cambio.",
+    };
+  }
+
+  const ctx = await resolveAdminNewsActionContext();
+  if (!ctx.ok) return ctx.state;
+
+  const res = await createEvaluationWeightsVersion(
+    ctx.supabase,
+    ctx.adminProfileId,
+    parsed.data,
+  );
+
+  if (!res.ok) {
+    return {
+      status: res.statusCode === 403 ? "forbidden" : "error",
+      message: res.message,
+    };
+  }
+
+  revalidatePath(ADMIN_NEWS_PATH);
+  return {
+    status: "success",
+    message: `Nueva versión de pesos v${res.data.versionNumber} activada y auditada. Puedes reevaluar la bandeja para reflejar el nuevo criterio.`,
   };
 }

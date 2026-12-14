@@ -15,6 +15,16 @@ import {
   type DossierSupabaseClient,
 } from "@/lib/dossier/server";
 import {
+  candidateSourceInputSchema,
+  runDossierVerificationRequestSchema,
+  updateVerificationPolicySchema,
+  type CandidateSourceInput,
+} from "@/lib/dossier/verification";
+import {
+  createVerificationPolicyVersion,
+  runDossierSourceVerification,
+} from "@/lib/dossier/verification-server";
+import {
   addDossierClaimSchema,
   addDossierEvidenceSchema,
   addDossierSourceSchema,
@@ -387,6 +397,134 @@ export async function createDossierCorrectionAction(
     status: "success",
     message:
       "Corrección editorial registrada con nueva versión trazable y en espera de aprobación (US-008).",
+    recordId: res.data.id,
+  };
+}
+
+export async function runDossierVerificationAction(
+  _prev: DossierActionState,
+  formData: FormData,
+): Promise<DossierActionState> {
+  const dossierId = readString(formData, "dossierId");
+  if (!dossierId) {
+    return { status: "validation_error", message: "Falta el identificador del expediente." };
+  }
+
+  const triggerMode = readString(formData, "triggerMode") === "threshold" ? "threshold" : "manual";
+  const skipLiveLinkCheck = readString(formData, "skipLiveLinkCheck") === "true";
+
+  const extraMedium = readString(formData, "extraSourceMedium");
+  const extraUrl = readString(formData, "extraSourceUrl");
+  const extraExcerpt = readString(formData, "extraSourceExcerpt");
+  const extraPublishedAt = readString(formData, "extraSourcePublishedAt");
+
+  const additionalSources: CandidateSourceInput[] = [];
+  if (extraMedium || extraUrl || extraExcerpt) {
+    const parsedExtra = candidateSourceInputSchema.safeParse({
+      medio: extraMedium ?? "",
+      url: extraUrl ?? "",
+      extracto: extraExcerpt ?? "",
+      fechaPublicacion: extraPublishedAt ?? "no_disponible",
+    });
+    if (!parsedExtra.success) {
+      return {
+        status: "validation_error",
+        message:
+          parsedExtra.error.issues[0]?.message ??
+          "Datos de fuente adicional inválidos.",
+      };
+    }
+    additionalSources.push(parsedExtra.data);
+  }
+
+  const parsed = runDossierVerificationRequestSchema.safeParse({
+    triggerMode,
+    additionalSources,
+    skipLiveLinkCheck,
+    useLlm: false,
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "validation_error",
+      message: parsed.error.issues[0]?.message ?? "Parámetros de verificación inválidos.",
+    };
+  }
+
+  const ctx = await resolveAdminActionContext();
+  if (!ctx.ok) return ctx.state;
+
+  const res = await runDossierSourceVerification(
+    ctx.supabase,
+    ctx.actor,
+    dossierId,
+    parsed.data,
+  );
+  if (!res.ok) {
+    return {
+      status: res.statusCode === 403 ? "forbidden" : "error",
+      message: res.message,
+    };
+  }
+
+  revalidatePath(`${ADMIN_DOSSIERS_PATH}/${dossierId}`);
+  if (!res.data.triggered || !res.data.report) {
+    return {
+      status: "success",
+      message: `Verificación por umbral no disparada: ${res.data.triggerReason}`,
+    };
+  }
+
+  return {
+    status: "success",
+    message: `Reporte v${res.data.report.reportVersion} generado (${res.data.report.verificationStatus}): ${res.data.report.independentSourcesCount} fuente(s) independiente(s), ${res.data.report.inconsistencies.length} inconsistencia(s). Sin auto-corrección ni auto-aprobación.`,
+    recordId: res.data.report.id,
+  };
+}
+
+export async function saveVerificationPolicyAction(
+  _prev: DossierActionState,
+  formData: FormData,
+): Promise<DossierActionState> {
+  const dossierId = readString(formData, "dossierId");
+  const parsed = updateVerificationPolicySchema.safeParse({
+    minCompositePriority: Number(readString(formData, "minCompositePriority") ?? "65"),
+    minSocialImpact: Number(readString(formData, "minSocialImpact") ?? "70"),
+    minIndependentSources: Number(readString(formData, "minIndependentSources") ?? "2"),
+    requireUrlResolution: readString(formData, "requireUrlResolution") !== "false",
+    changeReason: readString(formData, "changeReason") ?? "",
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "validation_error",
+      message:
+        parsed.error.issues[0]?.message ??
+        "Umbral de verificación inválido.",
+    };
+  }
+
+  const ctx = await resolveAdminActionContext();
+  if (!ctx.ok) return ctx.state;
+
+  const res = await createVerificationPolicyVersion(
+    ctx.supabase,
+    ctx.actor,
+    parsed.data,
+  );
+  if (!res.ok) {
+    return {
+      status: res.statusCode === 403 ? "forbidden" : "error",
+      message: res.message,
+    };
+  }
+
+  if (dossierId) {
+    revalidatePath(`${ADMIN_DOSSIERS_PATH}/${dossierId}`);
+  }
+  return {
+    status: "success",
+    message: `Política de umbral v${res.data.versionNumber} activada (prioridad >= ${res.data.minCompositePriority}, impacto >= ${res.data.minSocialImpact}, mín. ${res.data.minIndependentSources} fuentes).`,
     recordId: res.data.id,
   };
 }

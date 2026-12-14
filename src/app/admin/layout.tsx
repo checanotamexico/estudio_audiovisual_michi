@@ -9,6 +9,7 @@ import {
   ADMIN_DOSSIERS_PATH,
   ADMIN_HOME_PATH,
   ADMIN_NEWS_PATH,
+  ADMIN_RUNDOWN_PATH,
   ADMIN_SCENERY_PATH,
 } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
@@ -57,6 +58,12 @@ export default async function AdminLayout({
               className="rounded-xl border border-sky-300/30 bg-sky-300/10 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-300/50 hover:bg-sky-300/15"
             >
               Expedientes editoriales
+            </Link>
+            <Link
+              href={ADMIN_RUNDOWN_PATH}
+              className="rounded-xl border border-indigo-300/30 bg-indigo-300/10 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:border-indigo-300/50 hover:bg-indigo-300/15"
+            >
+              Escaleta (sin relleno)
             </Link>
             <Link
               href={ADMIN_CHARACTERS_PATH}

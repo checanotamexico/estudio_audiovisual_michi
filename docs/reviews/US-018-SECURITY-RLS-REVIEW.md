@@ -2,8 +2,8 @@
 
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Rama:** `feature/us-018-environments-props`  
-**Base:** `origin/main` (`9060466`)  
-**Migración auditada:** `supabase/migrations/0015_studio_environments_and_props.sql`  
+**Base:** `origin/main` (`d6d1b9d`)  
+**Migración auditada:** `supabase/migrations/0018_studio_environments_and_props.sql`  
 **Fecha:** 2026-12-14  
 
 ---
@@ -17,7 +17,7 @@
 | `public.studio_scenery_links` | `authenticated`: `SELECT`, `INSERT`, `DELETE`. `service_role`: solo `SELECT`. `anon`/`PUBLIC`: ninguno. | RLS activo; 3 políticas explícitas (`SELECT`, `INSERT`, `DELETE` para `authenticated` con `public.is_active_admin()`). | `trg_studio_scenery_links_integrity` exige `environment → prop` para `environment_prop` (`23514`); índices únicos parciales evitan duplicados. |
 
 ### Funciones y RPCs
-- Todas las funciones trigger creadas/reemplazadas en `0015` tienen `SET search_path = pg_catalog, public` y `REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon, authenticated, service_role`.
+- Todas las funciones trigger creadas/reemplazadas en `0018` tienen `SET search_path = pg_catalog, public` y `REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon, authenticated, service_role`.
 - `public.record_editorial_decision(...)` y `public.revoke_editorial_approval(...)` mantienen `EXECUTE` exclusivo para `authenticated` (bloqueado para `anon`, `PUBLIC` y `service_role`) y validan `public.current_admin_profile_id()` (endurecido contra spoofing JWT de `service_role` por `0012`).
 
 ---
@@ -35,9 +35,9 @@
 
 ## 3. Evidencia real de pruebas ejecutadas (PostgreSQL 17 local)
 
-Ejecutadas tras `npx supabase db reset` (`0001`–`0015`, 39 tablas, sin tocar Supabase remoto):
+Ejecutadas tras `npx supabase db reset` (`0001`–`0018`, 45 tablas, sin tocar Supabase remoto):
 
-- **Prueba negativa sin migración `0015` (`AUD-04`):** ejecutar `us018_scenery_audit.sql` sobre una base sin las 3 tablas US-018 finalizó con código de salida `3` y `FAIL [SCEN-RLS-01]: Esperadas exactamente 3 tablas US-018 en public, encontradas 0.` (cero falsos positivos).
+- **Prueba negativa sin migración `0018` (`AUD-04`):** ejecutar `us018_scenery_audit.sql` sobre una base sin las 3 tablas US-018 finalizó con código de salida `3` y `FAIL [SCEN-RLS-01]: Esperadas exactamente 3 tablas US-018 en public, encontradas 0.` (cero falsos positivos).
 - **`supabase/tests/us018_scenery_audit.sql` (`BEGIN ... ROLLBACK`):**
   - `SCEN-RLS-01/02 + SCEN-PRIV-01/02`: 3/3 tablas US-018 presentes con RLS activo, >= 8 políticas explícitas (0 `FOR ALL`, solo `authenticated`) y GRANTs mínimos verificados.
   - `SCEN-AUD-NEG-01`..`04` (`SAVEPOINT`): demostrado que la auditoría falla ante tabla ausente, política eliminada, RLS deshabilitado o `GRANT INSERT` indebido a `service_role`.
@@ -48,6 +48,6 @@ Ejecutadas tras `npx supabase db reset` (`0001`–`0015`, 39 tablas, sin tocar S
   - `CONC-02` (`AUD-01` Caso B): revocación bloquea `studio_scenery_items`; activación concurrente espera el lock y al hacer `COMMIT` la revocación, la activación falla con `23514`.
   - `CONC-03` (`AUD-06`): doble aprobación concurrente serializada en `studio_scenery_versions`; la segunda falla con `23505` (exactamente 1 aprobación vigente).
   - `CONC-04` (`AUD-06`): aprobación y rechazo concurrentes serializados; el rechazo falla con `23514` (`approved|1`).
-- **`supabase/tests/us006_rls_security_audit.sql`:** **PASS** — `RLS-01` (39/39 tablas con RLS, 0 `FOR ALL`), `RLS-02` (40/40 denegados a `anon`), `RLS-07` (15 `SECURITY DEFINER` + 41 triggers con `search_path` seguro), `RLS-03`..`08`.
+- **`supabase/tests/us006_rls_security_audit.sql`:** **PASS** — `RLS-01` (45/45 tablas con RLS, 0 `FOR ALL`), `RLS-02` (46/46 denegados a `anon`), `RLS-07` (15 `SECURITY DEFINER` + triggers con `search_path` seguro), `RLS-03`..`08`.
 - **`supabase/tests/phase3_b1_studio_audit.sql`:** **PASS** (regresión US-015/016/017).
 - **`supabase/tests/us007_editorial_dossier_audit.sql`:** **PASS** (regresión US-007).
