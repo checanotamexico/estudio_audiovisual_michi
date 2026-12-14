@@ -9,6 +9,7 @@ import {
   ADMIN_DOSSIERS_PATH,
   ADMIN_HOME_PATH,
   ADMIN_NEWS_PATH,
+  ADMIN_SCENERY_PATH,
 } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
@@ -62,6 +63,12 @@ export default async function AdminLayout({
               className="rounded-xl border border-emerald-300/30 bg-emerald-300/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:border-emerald-300/50 hover:bg-emerald-300/15"
             >
               Personajes (DOC-06)
+            </Link>
+            <Link
+              href={ADMIN_SCENERY_PATH}
+              className="rounded-xl border border-teal-300/30 bg-teal-300/10 px-3 py-1.5 text-xs font-semibold text-teal-200 transition hover:border-teal-300/50 hover:bg-teal-300/15"
+            >
+              Escenarios y utilería
             </Link>
             <Link
               href={ADMIN_ASSETS_PATH}

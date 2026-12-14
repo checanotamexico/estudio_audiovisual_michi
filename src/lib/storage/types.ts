@@ -28,6 +28,14 @@ export const CHARACTER_STUDIO_ASSET_CLASSES = [
 export type CharacterStudioAssetClass =
   (typeof CHARACTER_STUDIO_ASSET_CLASSES)[number];
 
+export const SCENERY_STUDIO_ASSET_CLASSES = [
+  "scene_background",
+  "original_source",
+] as const;
+
+export type SceneryStudioAssetClass =
+  (typeof SCENERY_STUDIO_ASSET_CLASSES)[number];
+
 export const ASSET_RETENTION_CLASSES = [
   "final_indefinite",
   "character_canonical",
@@ -66,7 +74,14 @@ export interface StorageObjectLocator {
 }
 
 export interface StoreObjectInput {
-  readonly scope: "characters" | "voices" | "models" | "originals" | "assets";
+  readonly scope:
+    | "characters"
+    | "voices"
+    | "models"
+    | "originals"
+    | "assets"
+    | "environments"
+    | "props";
   readonly entityCode: string;
   readonly assetClass: MediaAssetClass;
   readonly fileName: string;

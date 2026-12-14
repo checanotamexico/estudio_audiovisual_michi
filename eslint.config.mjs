@@ -71,6 +71,11 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar servicios server-only del estudio de personajes.",
             },
             {
+              name: "@/lib/scenery/server",
+              message:
+                "Los componentes de cliente no pueden importar servicios server-only de escenarios y utilería.",
+            },
+            {
               name: "@/lib/storage/local-adapter",
               message:
                 "Los componentes de cliente no pueden importar el adaptador de almacenamiento local.",
@@ -130,6 +135,9 @@ const eslintConfig = defineConfig([
                 "**/news/server",
                 "**/news/http",
                 "**/news/worker",
+                "**/studio/server",
+                "**/scenery/server",
+                "**/storage/local-adapter",
                 "**/env.server",
               ],
               message:
