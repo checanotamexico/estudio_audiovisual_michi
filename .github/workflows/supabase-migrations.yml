@@ -24,10 +24,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
+      - name: Setup Node.js from .nvmrc
+        uses: actions/setup-node@v4
         with:
-          version: latest
+          node-version-file: ".nvmrc"
+
+      - name: Install Supabase CLI
+        run: npm install -g supabase@3.6.0
+
+      - name: Verify Supabase CLI
+        run: supabase --version
 
       - name: Start local Supabase stack
         run: supabase start
@@ -37,4 +43,7 @@ jobs:
 
       - name: Stop local Supabase stack
         if: always()
-        run: supabase stop --no-backup
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          fi
