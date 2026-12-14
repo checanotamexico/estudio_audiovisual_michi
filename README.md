@@ -50,6 +50,7 @@ Nunca subir `.env.local`, tokens, claves privadas ni `service_role`. Las variabl
 - `docs/architecture/ADR-0001-platform-foundation.md`
 - `docs/product/PRD-BASELINE.md`
 - `docs/operations/INITIAL_COMMIT.md`
+- `docs/operations/CI.md`
 - `supabase/README.md`
 
 ## Estado
