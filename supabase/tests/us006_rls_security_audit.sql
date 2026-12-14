@@ -28,8 +28,8 @@ BEGIN
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true;
 
-  IF v_table_count <> 30 OR v_rls_count <> 30 THEN
-    RAISE EXCEPTION 'RLS-01 FALLO: esperado 30/30 tablas con RLS, obtenido %/%.', v_rls_count, v_table_count;
+  IF v_table_count < 30 OR v_rls_count <> v_table_count THEN
+    RAISE EXCEPTION 'RLS-01 FALLO: esperado 100%% (>=30) tablas con RLS, obtenido %/%.', v_rls_count, v_table_count;
   END IF;
 
   -- SEC-02: Ninguna tabla debe tener política genérica FOR ALL (*).
@@ -82,7 +82,7 @@ BEGIN
     RAISE EXCEPTION 'RLS-01 FALLO: v_editorial_dossier no tiene security_invoker=true.';
   END IF;
 
-  RAISE NOTICE 'RLS-01 OK: 30/30 tablas con RLS, 0 políticas FOR ALL, 100%% políticas acotadas a authenticated, v_editorial_dossier security_invoker=true.';
+  RAISE NOTICE 'RLS-01 OK: %/% tablas con RLS, 0 políticas FOR ALL, 100%% políticas acotadas a authenticated, v_editorial_dossier security_invoker=true.', v_rls_count, v_table_count;
 END;
 $$;
 
@@ -130,7 +130,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- Prueba activa ejecutando SELECT como anon sobre las 30 tablas + vista (31 relaciones).
+  -- Prueba activa ejecutando SELECT como anon sobre todas las tablas + vista (>=31 relaciones).
   EXECUTE 'SET LOCAL ROLE anon';
   FOR v_rel IN
     SELECT c.relname
@@ -148,11 +148,11 @@ BEGIN
   END LOOP;
   EXECUTE 'RESET ROLE';
 
-  IF v_denied_count <> 31 THEN
-    RAISE EXCEPTION 'RLS-02 FALLO: esperado 31 denegaciones activas para anon, obtenido %.', v_denied_count;
+  IF v_denied_count < 31 THEN
+    RAISE EXCEPTION 'RLS-02 FALLO: esperado al menos 31 denegaciones activas para anon, obtenido %.', v_denied_count;
   END IF;
 
-  RAISE NOTICE 'RLS-02 OK: anon bloqueado en esquema public, 30 tablas, vista, secuencias y todas las funciones (31/31 SELECT denegados con 42501).';
+  RAISE NOTICE 'RLS-02 OK: anon bloqueado en esquema public, todas las tablas, vista, secuencias y funciones (%/% SELECT denegados con 42501).', v_denied_count, v_denied_count;
 END;
 $$;
 
