@@ -2,7 +2,15 @@
 
 Proyecto asociado: `https://wfohhnghckeddzcmshbe.supabase.co`
 
-Todavía no se incluyen tablas ni políticas RLS. Antes de crear el esquema se debe aprobar el modelo de datos, el modelo de identidad del administrador y las reglas de acceso.
+## Esquema inicial y migraciones (US-005 congelado)
+
+La especificación congelada del modelo de datos reside en `docs/architecture/US-005-data-model.md` (30 tablas MVP: 24 del Anillo 1 + 6 del Anillo 2; 111 FKs; RLS activo en las 30 tablas; `ALTER DEFAULT PRIVILEGES` deny-by-default; 8 personajes semilla `CAT-01`–`CAT-08` con gobernanza DOC-06 pendiente; 5 canales priorizados desactivados).
+
+- **Anillo 1 (Núcleo editorial y audiovisual, 24 tablas / 99 FKs):** `supabase/migrations/0001_*.sql` a `0009_*.sql`.
+- **Anillo 2 (Operación inteligente, 6 tablas / +12 FKs):** `supabase/migrations/0010_intelligent_operations_ring2.sql`.
+- **Suites de verificación SQL local:** `supabase/tests/phase_a_ring1.sql` y `supabase/tests/phase_b_ring2.sql`.
+
+> **Importante:** Las migraciones se validan siempre en **Supabase local** (`npx supabase start` / `npx supabase db reset`) antes de cualquier aplicación remota autorizada.
 
 ## Variables de entorno
 
