@@ -3,14 +3,14 @@
 - **Historia:** US-006 — Seguridad y políticas RLS (EP-00 / EP-01)
 - **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)
 - **Rama:** `feature/us-006-rls-security`
-- **Migraciones cubiertas:** `0001`–`0011` (`0011_rls_security_hardening.sql`)
+- **Migraciones cubiertas:** `0001`–`0012` (`0011_restrict_internal_function_execute.sql` y `0012_rls_security_hardening.sql`)
 
 ---
 
 ## 1. Modelo de seguridad en cuatro capas
 
 1. **Capa A — Privilegios SQL mínimos (`GRANT`/`REVOKE` y `ALTER DEFAULT PRIVILEGES`):**
-   - `PUBLIC` y `anon`: **0 privilegios** sobre el esquema `public` (`USAGE` revocado en `0011`), las 30 tablas, la vista `v_editorial_dossier`, las secuencias y las 44 funciones.
+   - `PUBLIC` y `anon`: **0 privilegios** sobre el esquema `public` (`USAGE` revocado en `0012`), las 30 tablas, la vista `v_editorial_dossier`, las secuencias y las 44 funciones.
    - `authenticated`: privilegios por tabla y por columna; sin escritura directa en tablas `RPC-only` (`editorial_approvals`, `character_initial_approvals`, `approval_packages`, `approval_package_items`), sin `UPDATE` en columnas de autorización ni telemetría de workers, y `DELETE` habilitado **únicamente** en `rundown_segments` (sujeto a bloqueo por trigger).
    - `service_role` (workers): `BYPASSRLS` contenido por Capa A (sin escritura directa en tablas `RPC-only`, sin `EXECUTE` en las 4 RPCs humanas de aprobación/revocación, sin `UPDATE` en columnas de autorización ni configuración editorial) y por Capa D (triggers).
    - `pg_default_acl`: `deny-by-default` para futuras tablas, secuencias y funciones (incluyendo revocación global de `EXECUTE ON FUNCTIONS FROM PUBLIC`).
@@ -73,11 +73,12 @@
 
 ## 3. Inventario de funciones `SECURITY DEFINER` y permisos `EXECUTE`
 
-Todas las 14 funciones `SECURITY DEFINER` (y las 30 funciones restantes del esquema `public`, total 44 funciones tras `0011`) fijan `SET search_path = pg_catalog, public` y revocan `EXECUTE` a `PUBLIC` y `anon`:
+Todas las 14 funciones `SECURITY DEFINER` (y las 30 funciones restantes del esquema `public`, total 44 funciones tras `0012`) fijan `SET search_path = pg_catalog, public` y revocan `EXECUTE` a `PUBLIC` y `anon`:
 
 | Categoría | Funciones | `authenticated` | `service_role` | `anon` / `PUBLIC` |
 | --- | --- | --- | --- | --- |
 | **RPCs de decisión y revocación humana (4)** | `record_character_initial_approval`, `revoke_character_initial_approval`, `record_editorial_decision`, `revoke_editorial_approval` | `EXECUTE` (valida `is_active_admin()` + identidad humana) | **DENEGADO** | **DENEGADO** |
 | **Sellado atómico de paquetes (1)** | `create_and_seal_approval_package` | `EXECUTE` | `EXECUTE` | **DENEGADO** |
-| **Helpers de identidad y validación de solo lectura (9)** | `is_active_admin`, `current_admin_profile_id`, `has_complete_doc06_governance`, `is_character_version_production_ready`, `validate_edition_rundown_roster`, `is_editorial_approval_active`, `deliverable_has_unresolved_blocking_qa`, `deliverable_has_valid_doc06_characters`, `compute_approval_package_sha256` | `EXECUTE` | `EXECUTE` (`is_active_admin()` retorna `false` y `current_admin_profile_id()` retorna `NULL` siempre para `service_role`) | **DENEGADO** |
+| **Helper interno privado (1, migración `0011`)** | `compute_approval_package_sha256` | **DENEGADO** | **DENEGADO** | **DENEGADO** |
+| **Helpers de identidad y validación de solo lectura (8)** | `is_active_admin`, `current_admin_profile_id`, `has_complete_doc06_governance`, `is_character_version_production_ready`, `validate_edition_rundown_roster`, `is_editorial_approval_active`, `deliverable_has_unresolved_blocking_qa`, `deliverable_has_valid_doc06_characters` | `EXECUTE` | `EXECUTE` (`is_active_admin()` retorna `false` y `current_admin_profile_id()` retorna `NULL` siempre para `service_role`) | **DENEGADO** |
 | **Funciones trigger (28)** | `guard_*`, `enforce_*`, `set_updated_at` | **DENEGADO** | **DENEGADO** | **DENEGADO** |

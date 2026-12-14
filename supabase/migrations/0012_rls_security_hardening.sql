@@ -1,4 +1,4 @@
--- 0011_rls_security_hardening.sql
+-- 0012_rls_security_hardening.sql
 -- US-006: Endurecimiento de seguridad RLS, privilegios mínimos de esquema/columnas
 -- y protección anti-suplantación en audit_events para service_role (BYPASSRLS).
 --

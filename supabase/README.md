@@ -8,7 +8,7 @@ La especificación congelada del modelo de datos reside en `docs/architecture/US
 
 - **Anillo 1 (Núcleo editorial y audiovisual, 24 tablas / 99 FKs):** `supabase/migrations/0001_*.sql` a `0009_*.sql`.
 - **Anillo 2 (Operación inteligente, 6 tablas / +12 FKs):** `supabase/migrations/0010_intelligent_operations_ring2.sql`.
-- **Endurecimiento RLS y privilegios (US-006):** `supabase/migrations/0011_rls_security_hardening.sql`.
+- **Endurecimiento de funciones internas y RLS (US-006):** `supabase/migrations/0011_restrict_internal_function_execute.sql` y `supabase/migrations/0012_rls_security_hardening.sql`.
 - **Suites de verificación SQL local:** `supabase/tests/phase_a_ring1.sql`, `supabase/tests/phase_b_ring2.sql` y `supabase/tests/us006_rls_security_audit.sql`.
 
 > **Importante:** Las migraciones se validan siempre en **Supabase local** (`npx supabase start` / `npx supabase db reset`) antes de cualquier aplicación remota autorizada.

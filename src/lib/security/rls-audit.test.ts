@@ -75,7 +75,7 @@ describe("US-006 Invariantes estáticas de seguridad y RLS sobre migraciones", (
     );
     expect(forbiddenGrants).toBeNull();
 
-    const hardening = migrations.find((m) => m.name === "0011_rls_security_hardening.sql");
+    const hardening = migrations.find((m) => m.name === "0012_rls_security_hardening.sql");
     expect(hardening).toBeDefined();
     expect(hardening!.sql).toMatch(/REVOKE\s+ALL\s+ON\s+SCHEMA\s+public\s+FROM\s+PUBLIC,\s*anon\s*;/i);
     expect(hardening!.sql).toMatch(/GRANT\s+USAGE\s+ON\s+SCHEMA\s+public\s+TO\s+authenticated,\s*service_role\s*;/i);
@@ -121,8 +121,8 @@ describe("US-006 Invariantes estáticas de seguridad y RLS sobre migraciones", (
     }
   });
 
-  it("incluye los 5 controles de endurecimiento SEC-01 a SEC-05 en 0011_rls_security_hardening.sql", () => {
-    const hardening = migrations.find((m) => m.name === "0011_rls_security_hardening.sql");
+  it("incluye los 5 controles de endurecimiento SEC-01 a SEC-05 en 0012_rls_security_hardening.sql", () => {
+    const hardening = migrations.find((m) => m.name === "0012_rls_security_hardening.sql");
     expect(hardening).toBeDefined();
     const sql = hardening!.sql;
 

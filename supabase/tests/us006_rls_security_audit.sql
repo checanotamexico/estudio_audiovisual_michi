@@ -1,6 +1,6 @@
 -- supabase/tests/us006_rls_security_audit.sql
 -- Suite exhaustiva de verificación de seguridad y RLS para US-006 (las 30 tablas MVP + vista + funciones).
--- Ejecutar contra Supabase Postgres 17 local después de aplicar 0001..0011.
+-- Ejecutar contra Supabase Postgres 17 local después de aplicar 0001..0012.
 -- Toda la suite corre en una única transacción con ROLLBACK final para no dejar datos residuales.
 
 \set ON_ERROR_STOP on
@@ -210,6 +210,14 @@ BEGIN
       RAISE EXCEPTION 'RLS-07 FALLO: % expuesta a service_role/anon/PUBLIC.', v_human_rpc;
     END IF;
   END LOOP;
+
+  -- Helper interno privado compute_approval_package_sha256 (0011): sin EXECUTE para ningún rol cliente.
+  IF has_function_privilege('public', 'public.compute_approval_package_sha256(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.compute_approval_package_sha256(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.compute_approval_package_sha256(uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.compute_approval_package_sha256(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'RLS-07 FALLO: compute_approval_package_sha256(uuid) perdió su privacidad (0011).';
+  END IF;
 
   -- Default ACL global de funciones sin PUBLIC y default ACL de public para tablas/secuencias/funciones.
   IF NOT EXISTS (

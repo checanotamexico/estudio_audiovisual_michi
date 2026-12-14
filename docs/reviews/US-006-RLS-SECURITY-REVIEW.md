@@ -2,7 +2,7 @@
 
 - **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)
 - **Historia:** US-006 — Seguridad y políticas RLS (Prioridad P0 · EP-00 / EP-01)
-- **Rama:** `feature/us-006-rls-security` → `main` (`75fae56`)
+- **Rama:** `feature/us-006-rls-security` → `main` (`93cda8d`)
 - **Fecha:** 2026-12-13
 - **Entorno de validación SQL:** Supabase PostgreSQL 17 **local** (`127.0.0.1:54422`). **No se aplicaron migraciones ni se modificaron políticas en Supabase remoto ni en producción.**
 
@@ -12,9 +12,9 @@
 
 Se auditó el esquema completo de las **30 tablas MVP**, la vista `v_editorial_dossier`, las secuencias, los privilegios por defecto (`pg_default_acl`) y todas las funciones del esquema `public` sobre el catálogo real de PostgreSQL 17 local.
 
-Durante la auditoría se detectaron **5 oportunidades reales de endurecimiento (3 de severidad Alta y 2 de severidad Media)** que se resolvieron mediante la migración aditiva `supabase/migrations/0011_rls_security_hardening.sql`:
+Durante la auditoría se detectaron **5 oportunidades reales de endurecimiento (3 de severidad Alta y 2 de severidad Media)** que se resolvieron mediante la migración aditiva `supabase/migrations/0012_rls_security_hardening.sql` (complementando `0011_restrict_internal_function_execute.sql` ya integrada en `main`):
 
-| ID | Severidad | Hallazgo detectado en el catálogo local | Corrección aplicada en `0011_rls_security_hardening.sql` |
+| ID | Severidad | Hallazgo detectado en el catálogo local | Corrección aplicada en `0012_rls_security_hardening.sql` |
 | --- | --- | --- | --- |
 | **SEC-01** | **Alta** | `service_role` (con `BYPASSRLS` y `GRANT INSERT` en `audit_events`) podía insertar registros falsificados en `public.audit_events` con `actor_type = 'admin'` y `actor_id` de un administrador, ya que no existía trigger `BEFORE INSERT` para `audit_events`. | Creada función `guard_audit_events_insert()` (`search_path = pg_catalog, public`, sin `EXECUTE` para roles de aplicación) y trigger `trg_audit_events_actor_integrity` que bloquea `actor_type = 'admin'` o `actor_id IS NOT NULL` cuando `current_user = 'service_role'`, y reafirma identidad propia para `authenticated`. |
 | **SEC-02** | **Alta** | 17 tablas del Anillo 1 tenían políticas genéricas `FOR ALL` (`*_admin_all`) en Capa B (RLS), más permisivas que los comandos permitidos en Capa A (`GRANT`/`REVOKE`), especialmente en tablas inmutables/sin `DELETE`. | Reemplazadas las 17 políticas `FOR ALL` por políticas explícitas por comando (`SELECT`/`INSERT`, `SELECT`/`INSERT`/`UPDATE`, y `DELETE` únicamente en `rundown_segments`), logrando **0 políticas `FOR ALL`** en todo el esquema `public`. |
@@ -28,8 +28,8 @@ Durante la auditoría se detectaron **5 oportunidades reales de endurecimiento (
 
 ### **APROBADO CON OBSERVACIONES**
 
-- **Justificación:** tras aplicar `0011_rls_security_hardening.sql` desde base vacía (`supabase db reset`), las 3 suites SQL (`us006_rls_security_audit.sql`, `phase_b_ring2.sql` y regresión `phase_a_ring1.sql`), las pruebas Vitest (incluyendo `src/lib/security/rls-audit.test.ts`), `npm run check` y `npm run build` pasan íntegramente.
-- **Observación obligatoria (no bloqueante para revisión del PR):** toda validación SQL se ejecutó exclusivamente en **Supabase Postgres 17 local**. La aplicación controlada de las migraciones `0001`–`0011` en Supabase remoto (`wfohhnghckeddzcmshbe`) queda pendiente de autorización expresa del responsable del proyecto.
+- **Justificación:** tras aplicar `0012_rls_security_hardening.sql` desde base vacía (`supabase db reset` `0001`–`0012`), las 3 suites SQL (`us006_rls_security_audit.sql`, `phase_b_ring2.sql` y regresión `phase_a_ring1.sql`), las pruebas Vitest (incluyendo `src/lib/security/rls-audit.test.ts`), `npm run check` y `npm run build` pasan íntegramente.
+- **Observación obligatoria (no bloqueante para revisión del PR):** toda validación SQL se ejecutó exclusivamente en **Supabase Postgres 17 local**. La aplicación controlada de las migraciones `0001`–`0012` en Supabase remoto (`wfohhnghckeddzcmshbe`) queda pendiente de autorización expresa del responsable del proyecto.
 
 ---
 
@@ -52,7 +52,7 @@ Durante la auditoría se detectaron **5 oportunidades reales de endurecimiento (
 
 | Validación | Resultado real observado |
 | --- | --- |
-| `npx --no-install supabase db reset` (`0001`–`0011` desde base vacía) | **PASS (`exit 0`)** |
+| `npx --no-install supabase db reset` (`0001`–`0012` desde base vacía) | **PASS (`exit 0`)** |
 | `supabase/tests/us006_rls_security_audit.sql` | **PASS (`US006_SUITE_EXIT=0`)** |
 | `supabase/tests/phase_b_ring2.sql` | **PASS (`PHASE_B_EXIT=0`)** |
 | `supabase/tests/phase_a_ring1.sql` (`post_ring2_regression`) | **PASS (`PHASE_A_REGRESSION_EXIT=0`)** |
@@ -77,4 +77,4 @@ Durante la auditoría se detectaron **5 oportunidades reales de endurecimiento (
 
 ## 5. Recomendación final
 
-Recomiendo al responsable del proyecto revisar el Pull Request de `feature/us-006-rls-security` hacia `main` y, tras confirmar `Quality & Build` en verde, autorizar su integración. La aplicación de migraciones (`0001`–`0011`) en Supabase remoto debe permanecer como paso operativo independiente y autorizado por separado.
+Recomiendo al responsable del proyecto revisar el Pull Request de `feature/us-006-rls-security` hacia `main` y, tras confirmar `Quality & Build` y `Local PostgreSQL migration validation` en verde, autorizar su integración. La aplicación de migraciones (`0001`–`0012`) en Supabase remoto debe permanecer como paso operativo independiente y autorizado por separado.
