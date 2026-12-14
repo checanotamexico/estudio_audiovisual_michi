@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { logoutAction } from "@/app/actions/auth";
 import { LogoutButton } from "@/components/auth/LogoutButton";
-import { ADMIN_DOSSIERS_PATH, ADMIN_HOME_PATH } from "@/lib/auth/routes";
+import {
+  ADMIN_APPROVALS_PATH,
+  ADMIN_DOSSIERS_PATH,
+  ADMIN_HOME_PATH,
+} from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +47,12 @@ export default async function AdminLayout({
               className="rounded-xl border border-sky-300/30 bg-sky-300/10 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-300/50 hover:bg-sky-300/15"
             >
               Expedientes editoriales
+            </Link>
+            <Link
+              href={ADMIN_APPROVALS_PATH}
+              className="rounded-xl border border-amber-300/30 bg-amber-300/10 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:border-amber-300/50 hover:bg-amber-300/15"
+            >
+              Aprobaciones editoriales
             </Link>
           </nav>
         </div>

@@ -1,8 +1,8 @@
 # US-007 · Expediente Editorial y Trazabilidad de Fuentes
 
 - **Historia:** US-007 (EP-01 — Gobierno de datos y control editorial · Prioridad Alta)
-- **Rama:** `feature/us-007-editorial-dossier` (base `main` `0d31b32`)
-- **Dependencias coordinadas:** US-003 (Auth SSR), US-005 (Modelo de datos), US-006 (Seguridad y RLS), US-008 (Aprobaciones humanas — sin duplicar responsabilidades ni eludir publicación).
+- **Rama:** `feature/us-007-editorial-dossier` (sincronizada con `origin/main` `8e611e0`, incluyendo US-008 integrado)
+- **Dependencias coordinadas:** US-003 (Auth SSR), US-005 (Modelo de datos), US-006 (Seguridad y RLS), US-008 (Aprobaciones humanas — integración directa hacia `/admin/aprobaciones` sin duplicar responsabilidades ni eludir publicación).
 
 ---
 
@@ -56,9 +56,19 @@ Antes de implementar, se auditó el esquema `0001`–`0012` y las capas Next.js 
 
 ## 4. Informe de pruebas y revisión técnica
 
-- **Pruebas automatizadas Vitest:**
-  - `src/lib/dossier/dossier.test.ts`: reglas de dominio, anti-worker, atribución, inmutabilidad URL/fecha, respaldo humano vs URL, integridad `canPublishDirectly = false`, validación Zod e invariantes de migración `0013`.
-  - `src/lib/dossier/dossier-workflow.test.ts`: flujo funcional completo vía API y Server Actions, rechazo de duplicados, fuentes/evidencias huérfanas, contradicciones, correcciones sin alteración histórica, trazabilidad audiovisual, pruebas de seguridad (`401` anónimo, `403` inactivo/no-admin/worker/IA) y frontera estática sin `service_role`.
-  - `src/lib/security/rls-audit.test.ts`: actualizado para validar las 35 tablas (30 base US-005/US-006 + 5 US-007) con RLS activo y cierre total de `anon`/`PUBLIC`.
-- **Suite SQL dedicada:** `supabase/tests/us007_editorial_dossier_audit.sql` (`DOS-01` a `DOS-09`).
-- **Limitación conocida (entorno local):** la ejecución real de `supabase db reset` y `us007_editorial_dossier_audit.sql` sobre PostgreSQL 17 queda cubierta en el workflow CI `Supabase Migration Validation` al abrir el PR y debe verificarse antes de fusionar. No se aplicaron migraciones contra Supabase remoto.
+### 4.1 Validación SQL en vivo sobre PostgreSQL 17 local (`127.0.0.1:54422`)
+
+| Validación ejecutada | Resultado real observado |
+| --- | --- |
+| `npx --no-install supabase db reset --local` (`0001`–`0013` desde base vacía) | **PASS (`exit 0`)** — las 13 migraciones aplicaron limpiamente |
+| `supabase/tests/us007_editorial_dossier_audit.sql` (`DOS-01` a `DOS-09`) | **PASS (`exit 0`)** — 5/5 tablas US-007 con RLS activo, 0 `FOR ALL`, cierre total a `anon`, integridad referencial, inmutabilidad URL/evidencia/versiones y bloqueo anti-worker/IA verificados |
+| `supabase/tests/us006_rls_security_audit.sql` (`RLS-01` a `RLS-08` sobre 35 tablas) | **PASS (`exit 0`)** — 35/35 tablas con RLS, 36/36 relaciones bloqueadas a `anon` (`42501`), 14 funciones `SECURITY DEFINER` y 35 funciones trigger verificadas |
+
+> Nota operativa: toda validación SQL se ejecutó exclusivamente contra **Supabase PostgreSQL 17 local**. No se aplicaron migraciones contra Supabase remoto.
+
+### 4.2 Pruebas automatizadas de aplicación (Vitest + ESLint + TypeScript + Next.js Build)
+
+- `src/lib/dossier/dossier.test.ts`: reglas de dominio, anti-worker, atribución, inmutabilidad URL/fecha, respaldo humano vs URL, integridad `canPublishDirectly = false`, validación Zod e invariantes de migración `0013`.
+- `src/lib/dossier/dossier-workflow.test.ts`: flujo funcional completo vía API y Server Actions, rechazo de duplicados, fuentes/evidencias huérfanas, contradicciones, correcciones sin alteración histórica, trazabilidad audiovisual, pruebas de seguridad (`401` anónimo, `403` inactivo/no-admin/worker/IA) y frontera estática sin `service_role`.
+- `src/lib/security/rls-audit.test.ts`: actualizado para validar las 35 tablas (30 base US-005/US-006 + 5 US-007) con RLS activo y cierre total de `anon`/`PUBLIC`.
+- Integración completa con US-008 (`origin/main` `8e611e0`): cero conflictos de fusión; todas las pruebas de US-003, US-006, US-007 y US-008 pasan juntas en `npm run check` y `npm run build`.

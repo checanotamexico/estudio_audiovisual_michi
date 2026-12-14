@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { ADMIN_DOSSIERS_PATH } from "@/lib/auth/routes";
+import { ADMIN_APPROVALS_PATH, ADMIN_DOSSIERS_PATH } from "@/lib/auth/routes";
 import {
   CLAIM_CLASSIFICATIONS,
   CLAIM_VERIFICATION_STATUSES,
@@ -123,9 +123,12 @@ export function DossierDetailWorkspace({
         >
           ← Volver a expedientes editoriales
         </Link>
-        <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] text-slate-300">
-          Publicación directa deshabilitada (control exclusivo de US-008)
-        </span>
+        <Link
+          href={ADMIN_APPROVALS_PATH}
+          className="rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-[11px] font-medium text-amber-200 transition hover:bg-amber-300/20"
+        >
+          Publicación deshabilitada aquí · Ir a aprobaciones (US-008) →
+        </Link>
       </div>
 
       {/* Encabezado documental */}
