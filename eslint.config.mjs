@@ -96,14 +96,19 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar helpers server-only de API editorial.",
             },
             {
-              name: "@/lib/studio/server",
+              name: "@/lib/news/server",
               message:
-                "Los componentes de cliente no pueden importar servicios server-only del estudio.",
+                "Los componentes de cliente no pueden importar servicios server-only del Centro de Noticias.",
             },
             {
-              name: "@/lib/storage/local-adapter",
+              name: "@/lib/news/http",
               message:
-                "Los componentes de cliente no pueden importar adaptadores de almacenamiento de servidor.",
+                "Los componentes de cliente no pueden importar helpers server-only de API del Centro de Noticias.",
+            },
+            {
+              name: "@/lib/news/worker",
+              message:
+                "Los componentes de cliente no pueden importar el worker privilegiado del Centro de Noticias.",
             },
             {
               name: "@/lib/env.server",
@@ -122,8 +127,9 @@ const eslintConfig = defineConfig([
                 "**/dossier/http",
                 "**/editorial/server",
                 "**/editorial/http",
-                "**/studio/server",
-                "**/storage/local-adapter",
+                "**/news/server",
+                "**/news/http",
+                "**/news/worker",
                 "**/env.server",
               ],
               message:

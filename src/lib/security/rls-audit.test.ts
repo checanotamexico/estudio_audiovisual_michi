@@ -46,9 +46,14 @@ const EXPECTED_US007_DOSSIER_TABLES = [
   "editorial_dossier_evidences",
 ] as const;
 
+const EXPECTED_US010_NEWS_TABLES = [
+  "news_source_fetch_logs",
+] as const;
+
 const ALL_EXPECTED_TABLES = [
   ...EXPECTED_MVP_TABLES,
   ...EXPECTED_US007_DOSSIER_TABLES,
+  ...EXPECTED_US010_NEWS_TABLES,
 ] as const;
 
 function readAllMigrations(): Array<{ name: string; sql: string }> {
