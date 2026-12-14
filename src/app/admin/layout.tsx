@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { logoutAction } from "@/app/actions/auth";
 import { LogoutButton } from "@/components/auth/LogoutButton";
-import { ADMIN_HOME_PATH } from "@/lib/auth/routes";
+import { ADMIN_APPROVALS_PATH, ADMIN_HOME_PATH } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export default async function AdminLayout({
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-6 py-8 md:px-10">
       <header className="mb-10 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-6">
           <Link href={ADMIN_HOME_PATH} className="group">
             <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-300 group-hover:text-amber-200">
               Michinoticiero
@@ -30,6 +30,21 @@ export default async function AdminLayout({
               Estudio audiovisual · Panel administrativo
             </p>
           </Link>
+
+          <nav aria-label="Navegación administrativa" className="flex items-center gap-2">
+            <Link
+              href={ADMIN_HOME_PATH}
+              className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08]"
+            >
+              Resumen
+            </Link>
+            <Link
+              href={ADMIN_APPROVALS_PATH}
+              className="rounded-xl border border-amber-300/30 bg-amber-300/10 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:border-amber-300/50 hover:bg-amber-300/15"
+            >
+              Aprobaciones editoriales
+            </Link>
+          </nav>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
