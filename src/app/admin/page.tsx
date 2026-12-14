@@ -6,6 +6,7 @@ import {
   ADMIN_DOSSIERS_PATH,
   ADMIN_HOME_PATH,
   ADMIN_NEWS_PATH,
+  ADMIN_RUNDOWN_PATH,
 } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
@@ -128,6 +129,13 @@ export default async function AdminDashboardPage() {
                     className="inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-200"
                   >
                     Expedientes editoriales
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                  <Link
+                    href={ADMIN_RUNDOWN_PATH}
+                    className="inline-flex items-center gap-2 rounded-xl border border-indigo-300/40 bg-indigo-300/15 px-4 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-300/25"
+                  >
+                    Control de escaleta (US-013)
                     <span aria-hidden="true">→</span>
                   </Link>
                 </div>
