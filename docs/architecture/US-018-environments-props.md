@@ -31,11 +31,20 @@ Siguiendo exactamente el patrón evolutivo de `0010_intelligent_operations_ring2
 | `public.studio_scenery_versions` | Versiones históricas inmutables (`spec_sha256`) | Toda nueva versión inicia en `awaiting_approval` con `approval_id = NULL` (cero herencia); `DELETE` y mutación de contenido/referencias bloqueados; `visual_ref_asset_id` (y opcional `model_3d_asset_id`) referencian `public.media_assets(id)`. |
 | `public.studio_scenery_links` | Asociaciones gobernadas (`environment_prop`, `character_scenery`, `section_scenery`) | Trigger `trg_studio_scenery_links_integrity` garantiza que `environment_prop` solo vincule `environment → prop` (rechaza `env → env`, `prop → prop`, auto-enlaces); índices únicos parciales evitan duplicados. |
 
-### Flujo de aprobación y revocación
-1. La creación de `v1` (o `v2`, `v3`...) nace siempre en `awaiting_approval` sin heredar aprobaciones previas.
-2. El administrador humano activo aprueba o rechaza vía `public.record_editorial_decision('scenery_version', version_id, decision, version_number, spec_sha256, rationale)`.
+### Flujo de aprobación, revocación y protocolo de concurrencia (`AUD-01` / `AUD-06`)
+1. La creación de `v1` (o `v2`, `v3`...) nace siempre en `awaiting_approval` sin heredar aprobaciones previas. `createSceneryVersion()` valida en servidor existencia, clase (`asset_class`), `mime_type` y propiedad (`character_id IS NULL` y respeto de `scenery_item_id` cuando `is_reusable = false`) de `visualRefAssetId`, `model3dAssetId` y cada elemento de `additionalRefAssetIds`, además de verificar `parentVersionId` contra el propio elemento (`AUD-05`).
+2. El administrador humano activo aprueba o rechaza vía `public.record_editorial_decision('scenery_version', version_id, decision, version_number, spec_sha256, rationale)`. Antes de insertar en `editorial_approvals`, la RPC bloquea la fila padre (`FOR SHARE`) y la versión (`FOR UPDATE`), rechazando doble aprobación vigente (`23505`), rechazo sobre versión aprobada sin revocación previa (`23514`) o decisiones inválidas (`exception_approved` → `22023`).
 3. Solo una versión con `approval_gate = 'approved'` y aprobación activa no revocada puede activarse como `active_version_id` (`lifecycle_status = 'active'`).
-4. Al revocar vía `public.revoke_editorial_approval(approval_id, rationale)`, PostgreSQL revierte la versión a `awaiting_approval` y, si era la versión activa del elemento, limpia atómicamente `active_version_id = NULL` y regresa `lifecycle_status = 'draft'`.
+4. Al revocar vía `public.revoke_editorial_approval(approval_id, rationale)`, PostgreSQL adquiere locks en orden determinista Top-Down antes de mutar:
+   - **Nivel 1:** `public.studio_scenery_items` (`FOR UPDATE` en activación y revocación; `FOR SHARE` en `record_editorial_decision`).
+   - **Nivel 2:** `public.studio_scenery_versions` (`FOR SHARE` en `guard_studio_scenery_items_governance` [`SECURITY DEFINER`, `SET search_path = pg_catalog, public`]; `FOR UPDATE` en decisión y revocación).
+   - **Nivel 3:** `public.editorial_approvals` (`FOR UPDATE` en revocación).
+   Este orden total impide deadlocks y elimina el write-skew bajo `READ COMMITTED`: nunca puede quedar activa una versión cuya aprobación fue revocada concurrentemente.
+
+### Limitaciones explícitas de la interfaz actual (`AUD-03` / `AUD-05`)
+- **Revisión previa a aprobación (`SceneryDetailWorkspace`):** antes de habilitar la aprobación de `vN`, la UI muestra el expediente exacto de ESA versión (identificador, número, linaje, `spec_sha256`, referencia visual maestra, modelo 3D, referencias adicionales, `visual_style_spec`, `spatial_and_props_spec`, `technical_metadata`, relaciones con personajes/secciones/utilería y estado de disponibilidad en almacenamiento). Si falta algún registro en `media_assets`, la aprobación queda bloqueada; en modo `local_deterministic` (Opción B), la UI advierte explícitamente que los binarios son efímeros y sin visor visual/3D productivo.
+- **Vistas múltiples, texturas/materiales y escala:** todavía no existen ranuras tipadas para vistas frontal/lateral/panorámica ni mapas de textura/material PBR; se registran como `additionalRefAssetIds` y metadatos textuales (`dimensionsOrScale`, `materials`) hasta que se apruebe el ADR de Object Storage y el pipeline 3D.
+- **Metadatos `section_keys` (`AUD-02`):** tanto `PATCH /api/admin/scenery/[code]` como `updateSceneryItemMetadataAction` preservan los arreglos `section_keys`, `region_tags` y `manual_tags` existentes cuando un campo no se envía, y la interfaz provee checkboxes explícitos validados contra el catálogo canónico `SCENERY_CANONICAL_SECTIONS`.
 
 ---
 
