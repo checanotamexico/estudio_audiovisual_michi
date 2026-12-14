@@ -20,6 +20,12 @@ export async function GET(request: Request) {
     media: url.searchParams.get("media") || undefined,
     date: url.searchParams.get("date") || undefined,
     query: url.searchParams.get("query") || undefined,
+    dimension: url.searchParams.get("dimension") || undefined,
+    minScore: url.searchParams.get("minScore") || undefined,
+    priorityBand: url.searchParams.get("priorityBand") || undefined,
+    claimNature: url.searchParams.get("claimNature") || undefined,
+    reliabilityFlag: url.searchParams.get("reliabilityFlag") || undefined,
+    sortBy: url.searchParams.get("sortBy") || undefined,
   });
 
   if (!parsedFilters.success) {

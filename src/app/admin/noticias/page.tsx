@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import {
   createNewsSourceAction,
+  evaluateNewsItemsAction,
   runNewsResearchAction,
+  saveEvaluationWeightsAction,
   toggleNewsSourceAction,
 } from "@/app/admin/noticias/actions";
 import { NewsCenterWorkspace } from "@/components/news/NewsCenterWorkspace";
@@ -31,15 +33,15 @@ export default async function AdminNewsCenterPage() {
     <main className="space-y-8 pb-10">
       <section className="max-w-3xl">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-emerald-300">
-          US-010 · Centro de noticias e investigación
+          US-010 · US-011 · Centro de noticias, investigación y evaluación editorial
         </p>
         <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
           Centro de noticias
         </h1>
         <p className="mt-3 text-sm leading-6 text-slate-300">
-          Panorama diario recopilado desde fuentes configurables para México, Querétaro, CDMX,
-          Estado de México e internacionales, con deduplicación, trazabilidad de consulta y
-          reanudación ante fallos.
+          Panorama diario recopilado y priorizado en 7 dimensiones editoriales con pesos
+          configurables versionados, distinción explícita entre hechos, declaraciones, versiones y
+          opiniones, y control humano obligatorio.
         </p>
       </section>
 
@@ -49,6 +51,8 @@ export default async function AdminNewsCenterPage() {
         onCreateSource={createNewsSourceAction}
         onToggleSource={toggleNewsSourceAction}
         onRunResearch={runNewsResearchAction}
+        onEvaluateNews={evaluateNewsItemsAction}
+        onSaveEvaluationWeights={saveEvaluationWeightsAction}
       />
     </main>
   );
