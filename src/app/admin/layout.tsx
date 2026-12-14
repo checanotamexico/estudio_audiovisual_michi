@@ -6,6 +6,7 @@ import {
   ADMIN_APPROVALS_PATH,
   ADMIN_ASSETS_PATH,
   ADMIN_CHARACTERS_PATH,
+  ADMIN_DOSSIERS_PATH,
   ADMIN_HOME_PATH,
 } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
@@ -44,8 +45,14 @@ export default async function AdminLayout({
               Resumen
             </Link>
             <Link
-              href={ADMIN_CHARACTERS_PATH}
+              href={ADMIN_DOSSIERS_PATH}
               className="rounded-xl border border-sky-300/30 bg-sky-300/10 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-300/50 hover:bg-sky-300/15"
+            >
+              Expedientes editoriales
+            </Link>
+            <Link
+              href={ADMIN_CHARACTERS_PATH}
+              className="rounded-xl border border-emerald-300/30 bg-emerald-300/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:border-emerald-300/50 hover:bg-emerald-300/15"
             >
               Personajes (DOC-06)
             </Link>
