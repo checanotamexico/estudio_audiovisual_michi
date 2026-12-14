@@ -1,4 +1,5 @@
-import { ADMIN_HOME_PATH } from "@/lib/auth/routes";
+import Link from "next/link";
+import { ADMIN_DOSSIERS_PATH, ADMIN_HOME_PATH } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
 export const dynamic = "force-dynamic";
@@ -7,8 +8,8 @@ const studioAreas = [
   [
     "01",
     "Mesa editorial",
-    "Noticias, verificación, selección y escaleta.",
-    "Próxima historia",
+    "Expedientes editoriales, fuentes, evidencias, verificaciones y trazabilidad.",
+    "US-007 activo",
   ],
   [
     "02",
@@ -81,21 +82,39 @@ export default async function AdminDashboardPage() {
       </section>
 
       <section aria-label="Áreas del estudio" className="grid gap-4 sm:grid-cols-2">
-        {studioAreas.map(([number, title, description, badge]) => (
-          <article
-            key={number}
-            className="rounded-2xl border border-white/10 bg-white/[0.04] p-6"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-medium text-amber-300">{number}</p>
-              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-slate-300">
-                {badge}
-              </span>
-            </div>
-            <h2 className="mt-4 text-xl font-semibold">{title}</h2>
-            <p className="mt-2 leading-7 text-slate-400">{description}</p>
-          </article>
-        ))}
+        {studioAreas.map(([number, title, description, badge]) => {
+          const isDossierCard = number === "01";
+          return (
+            <article
+              key={number}
+              className={
+                isDossierCard
+                  ? "rounded-2xl border border-sky-300/30 bg-sky-300/[0.05] p-6"
+                  : "rounded-2xl border border-white/10 bg-white/[0.04] p-6"
+              }
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium text-amber-300">{number}</p>
+                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-slate-300">
+                  {badge}
+                </span>
+              </div>
+              <h2 className="mt-4 text-xl font-semibold">{title}</h2>
+              <p className="mt-2 leading-7 text-slate-400">{description}</p>
+              {isDossierCard ? (
+                <div className="mt-5">
+                  <Link
+                    href={ADMIN_DOSSIERS_PATH}
+                    className="inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-200"
+                  >
+                    Abrir expedientes editoriales
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+              ) : null}
+            </article>
+          );
+        })}
       </section>
 
       <aside className="rounded-2xl border border-sky-300/20 bg-sky-300/[0.06] p-5">
