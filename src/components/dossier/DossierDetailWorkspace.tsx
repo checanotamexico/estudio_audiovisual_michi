@@ -17,6 +17,13 @@ import {
   type DossierDetailSnapshot,
 } from "@/lib/dossier/types";
 import {
+  DEFAULT_UPDATE_MONITOR_POLICY,
+  IMPACT_LEVEL_LABELS,
+  UPDATE_KIND_LABELS,
+  type UpdateImpactLevel,
+  type UpdateProposalStatus,
+} from "@/lib/dossier/updates";
+import {
   DEFAULT_VERIFICATION_POLICY,
   type InconsistencySeverity,
   type VerificationReportStatus,
@@ -41,9 +48,39 @@ interface DossierDetailWorkspaceProps {
   onAddVerification: ActionFn;
   onRunSourceVerification: ActionFn;
   onSaveVerificationPolicy: ActionFn;
+  onMonitorUpdate: ActionFn;
+  onDecideUpdateProposal: ActionFn;
+  onSaveUpdatePolicy: ActionFn;
   onCreateVersion: ActionFn;
   onCreateCorrection: ActionFn;
 }
+
+const UPDATE_STATUS_STYLES: Record<UpdateProposalStatus, { label: string; style: string }> = {
+  propuesta: {
+    label: "Pendiente de aprobación humana",
+    style: "border-amber-300/45 bg-amber-300/15 text-amber-200",
+  },
+  aprobada_y_aplicada: {
+    label: "Aprobada y aplicada (nueva versión)",
+    style: "border-emerald-400/45 bg-emerald-500/15 text-emerald-200",
+  },
+  rechazada: {
+    label: "Rechazada",
+    style: "border-rose-400/40 bg-rose-500/15 text-rose-200",
+  },
+  descartada_irrelevante: {
+    label: "Descartada (bajo umbral)",
+    style: "border-slate-400/35 bg-slate-500/15 text-slate-300",
+  },
+};
+
+const UPDATE_IMPACT_STYLES: Record<UpdateImpactLevel, string> = {
+  critico: "border-rose-400/50 bg-rose-500/20 text-rose-200",
+  alto: "border-amber-300/45 bg-amber-400/15 text-amber-200",
+  medio: "border-sky-300/40 bg-sky-400/15 text-sky-200",
+  bajo: "border-indigo-300/35 bg-indigo-400/10 text-indigo-200",
+  irrelevante: "border-slate-500/35 bg-slate-500/10 text-slate-400",
+};
 
 type TabId = "sources" | "claims" | "verifications" | "history" | "production";
 
@@ -104,6 +141,9 @@ export function DossierDetailWorkspace({
   onAddVerification,
   onRunSourceVerification,
   onSaveVerificationPolicy,
+  onMonitorUpdate,
+  onDecideUpdateProposal,
+  onSaveUpdatePolicy,
   onCreateVersion,
   onCreateCorrection,
 }: DossierDetailWorkspaceProps) {
@@ -133,6 +173,18 @@ export function DossierDetailWorkspace({
     onSaveVerificationPolicy,
     INITIAL_DOSSIER_ACTION_STATE,
   );
+  const [monitorUpdateState, monitorUpdateAction, isMonitoringUpdate] = useActionState(
+    onMonitorUpdate,
+    INITIAL_DOSSIER_ACTION_STATE,
+  );
+  const [decideUpdateState, decideUpdateAction, isDecidingUpdate] = useActionState(
+    onDecideUpdateProposal,
+    INITIAL_DOSSIER_ACTION_STATE,
+  );
+  const [updatePolicyState, saveUpdatePolicyAction, isSavingUpdatePolicy] = useActionState(
+    onSaveUpdatePolicy,
+    INITIAL_DOSSIER_ACTION_STATE,
+  );
   const [versionState, versionAction, isCreatingVersion] = useActionState(
     onCreateVersion,
     INITIAL_DOSSIER_ACTION_STATE,
@@ -154,6 +206,11 @@ export function DossierDetailWorkspace({
   const verificationReports = snapshot.verificationReports ?? [];
   const latestReport = verificationReports[0] ?? null;
   const activePolicy = snapshot.activeVerificationPolicy ?? null;
+  const updateProposals = snapshot.updateProposals ?? [];
+  const activeUpdatePolicy = snapshot.activeUpdatePolicy ?? null;
+  const pendingUpdatesCount = updateProposals.filter(
+    (u) => u.proposalStatus === "propuesta",
+  ).length;
 
   const tabs: Array<{ id: TabId; label: string; count: number }> = [
     { id: "sources", label: "Fuentes", count: snapshot.sources.length },
@@ -163,7 +220,11 @@ export function DossierDetailWorkspace({
       label: "Verificaciones y Contrastes",
       count: verificationReports.length + snapshot.verifications.length,
     },
-    { id: "history", label: "Versiones y Correcciones", count: snapshot.versions.length + snapshot.corrections.length },
+    {
+      id: "history",
+      label: "Versiones, Actualizaciones y Correcciones",
+      count: snapshot.versions.length + updateProposals.length + snapshot.corrections.length,
+    },
     { id: "production", label: "Producción y Auditoría", count: snapshot.productionEditions.length },
   ];
 
@@ -206,6 +267,11 @@ export function DossierDetailWorkspace({
                   className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${REPORT_STATUS_STYLES[latestReport.verificationStatus].style}`}
                 >
                   US-012 v{latestReport.reportVersion}: {REPORT_STATUS_STYLES[latestReport.verificationStatus].label}
+                </span>
+              ) : null}
+              {pendingUpdatesCount > 0 ? (
+                <span className="rounded-md border border-amber-300/45 bg-amber-300/15 px-2 py-0.5 text-xs font-semibold text-amber-200">
+                  US-014: {pendingUpdatesCount} actualización{pendingUpdatesCount > 1 ? "es" : ""} por aprobar
                 </span>
               ) : null}
             </div>
@@ -863,9 +929,357 @@ export function DossierDetailWorkspace({
         </section>
       ) : null}
 
-      {/* TAB 4: VERSIONES Y CORRECCIONES */}
+      {/* TAB 4: VERSIONES, ACTUALIZACIONES Y CORRECCIONES */}
       {activeTab === "history" ? (
-        <section aria-label="Historial de versiones y correcciones" className="space-y-6">
+        <section aria-label="Historial de versiones, actualizaciones y correcciones" className="space-y-6">
+          {/* Panel US-014: Monitor de actualizaciones y PropuestaCorreccion */}
+          <div className="space-y-4 rounded-2xl border border-amber-300/30 bg-[#111c2e] p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-300">
+                  US-014 · Monitor de actualizaciones y correcciones (FR-22 / FR-15 / FR-21)
+                </p>
+                <h2 className="mt-1 text-base font-semibold text-slate-100">
+                  Evaluar información nueva, impacto en publicaciones y flujo de aprobación
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Compara semánticamente la versión vigente (v{dossier.currentVersionNumber}) frente a nueva evidencia
+                  e identifica las publicaciones/versiones afectadas.{" "}
+                  <strong>
+                    Ninguna corrección se aplica ni se republica sin tu aprobación expresa.
+                  </strong>
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2 text-[11px] text-slate-300">
+                <p className="font-semibold text-amber-200">
+                  Umbral relevancia (v{activeUpdatePolicy?.versionNumber ?? 1})
+                </p>
+                <p>
+                  Relevancia ≥{" "}
+                  <strong>
+                    {activeUpdatePolicy?.minRelevanceScore ??
+                      DEFAULT_UPDATE_MONITOR_POLICY.minRelevanceScore}
+                    /100
+                  </strong>{" "}
+                  · Estado noticia: <code>{dossier.newsLifecycleStatus}</code>
+                </p>
+              </div>
+            </div>
+
+            {monitorUpdateState.message ? (
+              <p
+                role={monitorUpdateState.status === "success" ? "status" : "alert"}
+                className={
+                  monitorUpdateState.status === "success"
+                    ? "text-xs text-emerald-300"
+                    : "text-xs text-rose-300"
+                }
+              >
+                {monitorUpdateState.message}
+              </p>
+            ) : null}
+
+            <form
+              action={monitorUpdateAction}
+              className="space-y-3 rounded-xl border border-white/10 bg-[#0b1220] p-4"
+            >
+              <input type="hidden" name="dossierId" value={dossier.id} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  name="sourceName"
+                  required
+                  placeholder="Fuente o medio de la actualización *"
+                  className="rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                />
+                <input
+                  name="sourceUrl"
+                  type="url"
+                  required
+                  placeholder="https://url-evidencia-actualizacion.mx/nota *"
+                  className="rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                />
+              </div>
+              <textarea
+                name="updateExcerpt"
+                required
+                rows={2}
+                placeholder="Extracto literal de la actualización, fe de erratas o declaración posterior *"
+                className="block w-full rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+              />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  name="proposedTitle"
+                  defaultValue={dossier.title}
+                  placeholder="Título propuesto (opcional)"
+                  className="rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                />
+                <input
+                  name="proposedSummary"
+                  placeholder="Resumen actualizado propuesto (si se omite, se usa el extracto)"
+                  className="rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    name="isSourceSelfCorrection"
+                    value="true"
+                    className="rounded border-white/20 bg-[#111c2e]"
+                  />
+                  <span>Es corrección / fe de erratas de la propia fuente original</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={isMonitoringUpdate}
+                  className="rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-200 disabled:opacity-50"
+                >
+                  {isMonitoringUpdate
+                    ? "Analizando actualización…"
+                    : "Analizar actualización (US-014)"}
+                </button>
+              </div>
+            </form>
+
+            {/* Configurar umbral de relevancia */}
+            <details className="rounded-xl border border-white/10 bg-[#0b1220] p-3 text-xs">
+              <summary className="cursor-pointer font-semibold text-sky-200">
+                Configurar umbral de relevancia de actualizaciones (versionado)
+              </summary>
+              <form action={saveUpdatePolicyAction} className="mt-3 space-y-3">
+                <input type="hidden" name="dossierId" value={dossier.id} />
+                {updatePolicyState.message ? (
+                  <p
+                    role="status"
+                    className={
+                      updatePolicyState.status === "success"
+                        ? "text-emerald-300"
+                        : "text-rose-300"
+                    }
+                  >
+                    {updatePolicyState.message}
+                  </p>
+                ) : null}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">
+                      Puntaje mínimo de relevancia (0–100)
+                    </span>
+                    <input
+                      name="minRelevanceScore"
+                      type="number"
+                      min={0}
+                      max={100}
+                      defaultValue={
+                        activeUpdatePolicy?.minRelevanceScore ??
+                        DEFAULT_UPDATE_MONITOR_POLICY.minRelevanceScore
+                      }
+                      className="block w-full rounded-lg border border-white/15 bg-[#111c2e] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">Motivo del ajuste *</span>
+                    <input
+                      name="changeReason"
+                      required
+                      minLength={8}
+                      placeholder="Motivo del cambio de umbral"
+                      className="block w-full rounded-lg border border-white/15 bg-[#111c2e] px-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                  </label>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isSavingUpdatePolicy}
+                    className="rounded-xl bg-sky-300 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-200 disabled:opacity-50"
+                  >
+                    {isSavingUpdatePolicy ? "Guardando…" : "Guardar versión de umbral"}
+                  </button>
+                </div>
+              </form>
+            </details>
+          </div>
+
+          {/* Lista de PropuestaCorreccion con comparativo antes/después y aprobación humana */}
+          {decideUpdateState.message ? (
+            <p
+              role={decideUpdateState.status === "success" ? "status" : "alert"}
+              className={
+                decideUpdateState.status === "success"
+                  ? "text-xs text-emerald-300"
+                  : "text-xs text-rose-300"
+              }
+            >
+              {decideUpdateState.message}
+            </p>
+          ) : null}
+
+          {updateProposals.length > 0 ? (
+            <div className="space-y-4">
+              <h3 className="text-sm font-semibold text-slate-100">
+                Propuestas de actualización y comparativo Antes / Después ({updateProposals.length})
+              </h3>
+              {updateProposals.map((prop) => (
+                <article
+                  key={prop.id}
+                  className="space-y-3 rounded-2xl border border-white/10 bg-[#111c2e]/90 p-5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-semibold ${UPDATE_STATUS_STYLES[prop.proposalStatus].style}`}
+                      >
+                        {UPDATE_STATUS_STYLES[prop.proposalStatus].label}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-semibold ${UPDATE_IMPACT_STYLES[prop.impactLevel]}`}
+                      >
+                        Impacto: {IMPACT_LEVEL_LABELS[prop.impactLevel]} ({prop.relevanceScore}/100)
+                      </span>
+                      <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-slate-200">
+                        {UPDATE_KIND_LABELS[prop.updateKind]}
+                      </span>
+                      {prop.appliedVersionNumber ? (
+                        <span className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-emerald-200">
+                          v{prop.beforeSnapshot.versionNumber} → v{prop.appliedVersionNumber}
+                        </span>
+                      ) : null}
+                    </div>
+                    <span className="text-slate-400">
+                      Detectada por {prop.detectedByLabel} ·{" "}
+                      {formatTimestamp(prop.consultedAt, timezone)}
+                    </span>
+                  </div>
+
+                  {/* Evidencia */}
+                  <div className="rounded-xl border border-white/10 bg-[#0b1220] p-3 text-[11px] space-y-1">
+                    <p className="text-slate-300">
+                      <strong className="text-slate-100">Fuente:</strong> {prop.sourceName}{" "}
+                      {prop.isOriginalSourceCorrection ? (
+                        <span className="ml-1 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                          Corrección de fuente propia
+                        </span>
+                      ) : null}
+                    </p>
+                    <a
+                      href={prop.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block truncate font-mono text-sky-300 hover:underline"
+                    >
+                      {prop.sourceUrl}
+                    </a>
+                  </div>
+
+                  {prop.proposalStatus === "descartada_irrelevante" && prop.dismissalReason ? (
+                    <p className="rounded-xl border border-slate-500/30 bg-slate-500/10 p-3 text-slate-300">
+                      <strong>Motivo de descarte:</strong> {prop.dismissalReason}
+                    </p>
+                  ) : null}
+
+                  {/* Comparativo Antes / Después */}
+                  {prop.diffEntries.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="font-semibold text-slate-300">
+                        Comparativo Antes (v{prop.beforeSnapshot.versionNumber}) vs. Después propuesto:
+                      </p>
+                      <div className="space-y-2">
+                        {prop.diffEntries.map((d, idx) => (
+                          <div
+                            key={idx}
+                            className="grid gap-2 rounded-xl border border-white/10 bg-[#0b1220] p-3 md:grid-cols-2"
+                          >
+                            <div>
+                              <p className="font-mono text-[10px] uppercase text-rose-300">
+                                Antes ({d.campo})
+                              </p>
+                              <p className="mt-1 text-slate-300">{d.antes}</p>
+                            </div>
+                            <div>
+                              <p className="font-mono text-[10px] uppercase text-emerald-300">
+                                Después ({d.campo})
+                              </p>
+                              <p className="mt-1 text-slate-100">{d.despues}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Publicaciones y versiones afectadas */}
+                  <div className="rounded-xl border border-white/10 bg-[#0b1220] p-3 text-[11px] space-y-1.5">
+                    <p className="font-semibold text-amber-200">
+                      Publicaciones y versiones afectadas ({prop.affectedPublications.length} publicación(es)):
+                    </p>
+                    {prop.affectedPublications.length === 0 ? (
+                      <p className="text-slate-400">
+                        Sin publicaciones emitidas todavía en canales externos.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1 text-slate-200">
+                        {prop.affectedPublications.map((pub) => (
+                          <li key={pub.publication_id}>
+                            • Canal <strong className="font-mono text-sky-300">{pub.channel_code}</strong>{" "}
+                            (edición {pub.edition_code} · {pub.deliverable_kind} · estado {pub.status}) —{" "}
+                            <span className="text-amber-200">sin republicación automática</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* Decisión humana si está pendiente, o registro de aprobador */}
+                  {prop.proposalStatus === "propuesta" ? (
+                    <form
+                      action={decideUpdateAction}
+                      className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3"
+                    >
+                      <input type="hidden" name="dossierId" value={dossier.id} />
+                      <input type="hidden" name="proposalId" value={prop.id} />
+                      <input
+                        name="decisionNotes"
+                        required
+                        minLength={5}
+                        placeholder="Nota / justificación de aprobación o rechazo *"
+                        className="flex-1 min-w-[220px] rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
+                      />
+                      <button
+                        type="submit"
+                        name="decision"
+                        value="approve"
+                        disabled={isDecidingUpdate}
+                        className="rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
+                      >
+                        Aprobar y crear v{dossier.currentVersionNumber + 1}
+                      </button>
+                      <button
+                        type="submit"
+                        name="decision"
+                        value="reject"
+                        disabled={isDecidingUpdate}
+                        className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                      >
+                        Rechazar
+                      </button>
+                    </form>
+                  ) : prop.decidedByName ? (
+                    <p className="border-t border-white/10 pt-2 text-[11px] text-emerald-200">
+                      Decisión registrada por <strong>{prop.decidedByName}</strong>{" "}
+                      {prop.decidedAt ? `(${formatTimestamp(prop.decidedAt, timezone)})` : ""}:{" "}
+                      {prop.decisionNotes}
+                    </p>
+                  ) : null}
+
+                  <p className="font-mono text-[10px] text-slate-400">
+                    Proveedor: {prop.providerCode} · Modelo: {prop.modelName} · Costo: ${prop.costUsd.toFixed(4)} USD
+                  </p>
+                </article>
+              ))}
+            </div>
+          ) : null}
+
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Nueva versión */}
             <form action={versionAction} className="space-y-3 rounded-2xl border border-white/10 bg-[#111c2e] p-5">

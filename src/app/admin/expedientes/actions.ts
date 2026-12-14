@@ -15,6 +15,16 @@ import {
   type DossierSupabaseClient,
 } from "@/lib/dossier/server";
 import {
+  decideUpdateProposalSchema,
+  monitorUpdateRequestSchema,
+  updateMonitorPolicySchema,
+} from "@/lib/dossier/updates";
+import {
+  createUpdateMonitorPolicyVersion,
+  decideUpdateProposal,
+  monitorDossierForUpdates,
+} from "@/lib/dossier/updates-server";
+import {
   candidateSourceInputSchema,
   runDossierVerificationRequestSchema,
   updateVerificationPolicySchema,
@@ -525,6 +535,168 @@ export async function saveVerificationPolicyAction(
   return {
     status: "success",
     message: `Política de umbral v${res.data.versionNumber} activada (prioridad >= ${res.data.minCompositePriority}, impacto >= ${res.data.minSocialImpact}, mín. ${res.data.minIndependentSources} fuentes).`,
+    recordId: res.data.id,
+  };
+}
+
+export async function monitorDossierUpdateAction(
+  _prev: DossierActionState,
+  formData: FormData,
+): Promise<DossierActionState> {
+  const dossierId = readString(formData, "dossierId");
+  if (!dossierId) {
+    return { status: "validation_error", message: "Falta el identificador del expediente." };
+  }
+
+  const parsed = monitorUpdateRequestSchema.safeParse({
+    sourceName: readString(formData, "sourceName") ?? "",
+    sourceUrl: readString(formData, "sourceUrl") ?? "",
+    updateExcerpt: readString(formData, "updateExcerpt") ?? "",
+    proposedTitle: readString(formData, "proposedTitle") ?? undefined,
+    proposedSummary: readString(formData, "proposedSummary") ?? undefined,
+    isSourceSelfCorrection: readString(formData, "isSourceSelfCorrection") === "true",
+    allowAnyLifecycleStatus: true,
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "validation_error",
+      message:
+        parsed.error.issues[0]?.message ?? "Datos de actualización entrante inválidos.",
+    };
+  }
+
+  const ctx = await resolveAdminActionContext();
+  if (!ctx.ok) return ctx.state;
+
+  const res = await monitorDossierForUpdates(
+    ctx.supabase,
+    ctx.actor,
+    dossierId,
+    parsed.data,
+  );
+  if (!res.ok) {
+    return {
+      status: res.statusCode === 403 ? "forbidden" : "error",
+      message: res.message,
+    };
+  }
+
+  revalidatePath(`${ADMIN_DOSSIERS_PATH}/${dossierId}`);
+  const p = res.data.proposal;
+  if (p.proposalStatus === "descartada_irrelevante") {
+    return {
+      status: "success",
+      message: `Actualización descartada por relevancia baja (${p.relevanceScore}/100): ${p.dismissalReason ?? "sin cambios relevantes"}. Versión vigente intacta.`,
+      recordId: p.id,
+    };
+  }
+
+  return {
+    status: "success",
+    message: `Propuesta de corrección creada (${p.updateKind}, impacto ${p.impactLevel}, ${p.affectedPublications.length} publicación(es) afectada(s)). Aún NO aplicada; requiere tu aprobación explícita.`,
+    recordId: p.id,
+  };
+}
+
+export async function decideDossierUpdateAction(
+  _prev: DossierActionState,
+  formData: FormData,
+): Promise<DossierActionState> {
+  const dossierId = readString(formData, "dossierId");
+  const proposalId = readString(formData, "proposalId");
+  const decision = readString(formData, "decision");
+  if (!dossierId || !proposalId) {
+    return {
+      status: "validation_error",
+      message: "Faltan identificadores del expediente o la propuesta.",
+    };
+  }
+
+  const parsed = decideUpdateProposalSchema.safeParse({
+    decision: decision === "approve" ? "approve" : "reject",
+    decisionNotes: readString(formData, "decisionNotes") ?? "",
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "validation_error",
+      message: parsed.error.issues[0]?.message ?? "Documenta el motivo de decisión.",
+    };
+  }
+
+  const ctx = await resolveAdminActionContext();
+  if (!ctx.ok) return ctx.state;
+
+  const res = await decideUpdateProposal(
+    ctx.supabase,
+    ctx.actor,
+    dossierId,
+    proposalId,
+    parsed.data,
+  );
+  if (!res.ok) {
+    return {
+      status: res.statusCode === 403 ? "forbidden" : "error",
+      message: res.message,
+    };
+  }
+
+  revalidatePath(`${ADMIN_DOSSIERS_PATH}/${dossierId}`);
+  if (res.data.createdVersion) {
+    return {
+      status: "success",
+      message: `Corrección aprobada y aplicada como nueva versión v${res.data.createdVersion.version_number}. La versión previa se conserva inmutable y NO se republicó automáticamente.`,
+      recordId: res.data.proposal.id,
+    };
+  }
+
+  return {
+    status: "success",
+    message: "Propuesta de actualización rechazada; la versión vigente permanece sin cambios.",
+    recordId: res.data.proposal.id,
+  };
+}
+
+export async function saveUpdatePolicyAction(
+  _prev: DossierActionState,
+  formData: FormData,
+): Promise<DossierActionState> {
+  const dossierId = readString(formData, "dossierId");
+  const parsed = updateMonitorPolicySchema.safeParse({
+    minRelevanceScore: Number(readString(formData, "minRelevanceScore") ?? "45"),
+    autoFlagSourceCorrections: readString(formData, "autoFlagSourceCorrections") !== "false",
+    changeReason: readString(formData, "changeReason") ?? "",
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "validation_error",
+      message: parsed.error.issues[0]?.message ?? "Umbral de relevancia inválido.",
+    };
+  }
+
+  const ctx = await resolveAdminActionContext();
+  if (!ctx.ok) return ctx.state;
+
+  const res = await createUpdateMonitorPolicyVersion(
+    ctx.supabase,
+    ctx.actor,
+    parsed.data,
+  );
+  if (!res.ok) {
+    return {
+      status: res.statusCode === 403 ? "forbidden" : "error",
+      message: res.message,
+    };
+  }
+
+  if (dossierId) {
+    revalidatePath(`${ADMIN_DOSSIERS_PATH}/${dossierId}`);
+  }
+  return {
+    status: "success",
+    message: `Política de monitoreo v${res.data.versionNumber} activada (relevancia mín. ${res.data.minRelevanceScore}/100).`,
     recordId: res.data.id,
   };
 }

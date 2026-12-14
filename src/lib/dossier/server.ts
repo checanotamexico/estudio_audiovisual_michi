@@ -53,6 +53,12 @@ import {
 } from "@/lib/dossier/validation";
 import { assertServerEnvironment } from "@/lib/env.server";
 import {
+  mapUpdateMonitorPolicyRow,
+  mapUpdateProposalRow,
+  type DbEditorialUpdateProposalRow,
+  type DbUpdateMonitorPolicyRow,
+} from "@/lib/dossier/updates-server";
+import {
   mapVerificationPolicyRow,
   mapVerificationReportRow,
   type DbDossierVerificationReportRow,
@@ -764,6 +770,8 @@ export async function getEditorialDossierDetail(
       auditRes,
       verificationReportsRes,
       verificationPoliciesRes,
+      updateProposalsRes,
+      updatePoliciesRes,
     ] = await Promise.all([
       client
         .from("news_items")
@@ -842,6 +850,21 @@ export async function getEditorialDossierDetail(
         .from("editorial_verification_policies")
         .select(
           "id, version_number, is_active, min_composite_priority, min_social_impact, min_independent_sources, require_url_resolution, change_reason, created_by, created_at",
+        )
+        .order("version_number", { ascending: false })
+        .limit(20),
+      client
+        .from("editorial_update_proposals")
+        .select(
+          "id, dossier_id, news_item_id, policy_id, policy_version, monitored_lifecycle_status, update_kind, impact_level, relevance_score, proposal_status, dismissal_reason, source_name, source_url, consulted_at, is_original_source_correction, before_snapshot, proposed_after_snapshot, diff_entries, affected_publications, affected_versions_summary, proposal_payload, provider_config_id, provider_code, model_name, cost_usd, detected_by_actor_type, detected_by_admin_id, detected_by_job_id, decision_notes, decided_by_admin_id, decided_at, applied_version_id, editorial_correction_id, created_at, updated_at",
+        )
+        .eq("dossier_id", dossierRow.id)
+        .order("created_at", { ascending: false })
+        .limit(30),
+      client
+        .from("editorial_update_monitor_policies")
+        .select(
+          "id, version_number, is_active, min_relevance_score, monitored_lifecycle_statuses, auto_flag_source_corrections, change_reason, created_by, created_at",
         )
         .order("version_number", { ascending: false })
         .limit(20),
@@ -1116,6 +1139,19 @@ export async function getEditorialDossierDetail(
       verificationPolicyHistory[0] ??
       null;
 
+    const updateProposals = (
+      (updateProposalsRes.data ?? []) as DbEditorialUpdateProposalRow[]
+    ).map((row) => mapUpdateProposalRow(row, adminNameById, versionNumberById));
+
+    const updatePolicyHistory = (
+      (updatePoliciesRes.data ?? []) as DbUpdateMonitorPolicyRow[]
+    )
+      .map(mapUpdateMonitorPolicyRow)
+      .sort((a, b) => b.versionNumber - a.versionNumber);
+
+    const activeUpdatePolicy =
+      updatePolicyHistory.find((p) => p.isActive) ?? updatePolicyHistory[0] ?? null;
+
     return {
       status: "ready",
       dossier,
@@ -1126,6 +1162,9 @@ export async function getEditorialDossierDetail(
       verificationReports,
       activeVerificationPolicy,
       verificationPolicyHistory,
+      updateProposals,
+      activeUpdatePolicy,
+      updatePolicyHistory,
       versions,
       corrections,
       productionEditions,

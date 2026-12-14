@@ -91,6 +91,11 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar el servicio server-only de verificación de fuentes.",
             },
             {
+              name: "@/lib/dossier/updates-server",
+              message:
+                "Los componentes de cliente no pueden importar el servicio server-only de monitoreo de actualizaciones.",
+            },
+            {
               name: "@/lib/dossier/http",
               message:
                 "Los componentes de cliente no pueden importar helpers server-only de API del expediente editorial.",
@@ -145,6 +150,7 @@ const eslintConfig = defineConfig([
                 "**/auth/server",
                 "**/dossier/server",
                 "**/dossier/verification-server",
+                "**/dossier/updates-server",
                 "**/dossier/http",
                 "**/editorial/server",
                 "**/editorial/http",

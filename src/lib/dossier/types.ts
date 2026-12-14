@@ -1,4 +1,8 @@
 import type {
+  EditorialUpdateProposalRecord,
+  UpdateMonitorPolicyRecord,
+} from "@/lib/dossier/updates";
+import type {
   DossierVerificationReportRecord,
   VerificationPolicyRecord,
 } from "@/lib/dossier/verification";
@@ -396,6 +400,9 @@ export interface DossierDetailSnapshot {
   verificationReports?: DossierVerificationReportRecord[];
   activeVerificationPolicy?: VerificationPolicyRecord | null;
   verificationPolicyHistory?: VerificationPolicyRecord[];
+  updateProposals?: EditorialUpdateProposalRecord[];
+  activeUpdatePolicy?: UpdateMonitorPolicyRecord | null;
+  updatePolicyHistory?: UpdateMonitorPolicyRecord[];
   versions: DossierVersionRecord[];
   corrections: DossierCorrectionRecord[];
   productionEditions: DossierProductionEditionLink[];

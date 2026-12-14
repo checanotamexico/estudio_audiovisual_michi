@@ -7,7 +7,10 @@ import {
   addDossierVerificationAction,
   createDossierCorrectionAction,
   createDossierVersionAction,
+  decideDossierUpdateAction,
+  monitorDossierUpdateAction,
   runDossierVerificationAction,
+  saveUpdatePolicyAction,
   saveVerificationPolicyAction,
 } from "@/app/admin/expedientes/actions";
 import { DossierDetailWorkspace } from "@/components/dossier/DossierDetailWorkspace";
@@ -54,6 +57,9 @@ export default async function AdminDossierDetailPage({
         onAddVerification={addDossierVerificationAction}
         onRunSourceVerification={runDossierVerificationAction}
         onSaveVerificationPolicy={saveVerificationPolicyAction}
+        onMonitorUpdate={monitorDossierUpdateAction}
+        onDecideUpdateProposal={decideDossierUpdateAction}
+        onSaveUpdatePolicy={saveUpdatePolicyAction}
         onCreateVersion={createDossierVersionAction}
         onCreateCorrection={createDossierCorrectionAction}
       />
