@@ -60,12 +60,18 @@ const EXPECTED_US012_VERIFICATION_TABLES = [
   "dossier_verification_reports",
 ] as const;
 
+const EXPECTED_US013_NO_FILLER_TABLES = [
+  "editorial_section_coverage_policies",
+  "rundown_coverage_proposals",
+] as const;
+
 const ALL_EXPECTED_TABLES = [
   ...EXPECTED_MVP_TABLES,
   ...EXPECTED_US007_DOSSIER_TABLES,
   ...EXPECTED_US010_NEWS_TABLES,
   ...EXPECTED_US011_EVALUATION_TABLES,
   ...EXPECTED_US012_VERIFICATION_TABLES,
+  ...EXPECTED_US013_NO_FILLER_TABLES,
 ] as const;
 
 function readAllMigrations(): Array<{ name: string; sql: string }> {

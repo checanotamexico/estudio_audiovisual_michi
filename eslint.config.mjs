@@ -121,6 +121,11 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar el worker privilegiado del Centro de Noticias.",
             },
             {
+              name: "@/lib/rundown/coverage-server",
+              message:
+                "Los componentes de cliente no pueden importar el servicio server-only de control de escaleta.",
+            },
+            {
               name: "@/lib/env.server",
               message:
                 "Los componentes de cliente no pueden importar variables privadas de servidor.",
@@ -142,6 +147,7 @@ const eslintConfig = defineConfig([
                 "**/news/evaluation-server",
                 "**/news/http",
                 "**/news/worker",
+                "**/rundown/coverage-server",
                 "**/env.server",
               ],
               message:
