@@ -53,6 +53,31 @@ export const FETCH_STATUSES = [
 ] as const;
 export type FetchStatus = (typeof FETCH_STATUSES)[number];
 
+export const EVALUATION_DIMENSIONS = [
+  "impacto_social",
+  "relevancia_institucional",
+  "urgencia",
+  "actualidad",
+  "consecuencias_mexico",
+  "interes_publico",
+  "confiabilidad",
+] as const;
+export type EvaluationDimensionKey = (typeof EVALUATION_DIMENSIONS)[number];
+
+export const PRIORITY_BANDS = ["critica", "alta", "media", "baja"] as const;
+export type PriorityBand = (typeof PRIORITY_BANDS)[number];
+
+export const RELIABILITY_FLAGS = ["normal", "baja_confiabilidad"] as const;
+export type ReliabilityFlag = (typeof RELIABILITY_FLAGS)[number];
+
+export const CLAIM_NATURES = [
+  "hecho",
+  "declaracion",
+  "version",
+  "opinion",
+] as const;
+export type ClaimNature = (typeof CLAIM_NATURES)[number];
+
 const SHA256_REGEX = /^[a-f0-9]{64}$/;
 
 const httpUrlSchema = z
@@ -169,6 +194,12 @@ export const newsCenterFilterSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
   query: z.string().trim().max(120).optional(),
+  dimension: z.enum(EVALUATION_DIMENSIONS).optional(),
+  minScore: z.coerce.number().min(0).max(100).optional(),
+  priorityBand: z.enum(PRIORITY_BANDS).optional(),
+  claimNature: z.enum(CLAIM_NATURES).optional(),
+  reliabilityFlag: z.enum(RELIABILITY_FLAGS).optional(),
+  sortBy: z.enum(["priority", "consulted_at"]).optional(),
 });
 export type NewsCenterFilters = z.infer<typeof newsCenterFilterSchema>;
 
@@ -200,6 +231,58 @@ export interface GroupedDuplicateItem {
   consultedAt: string | null;
 }
 
+export interface NewsEvaluationSummaryView {
+  id: string;
+  evaluationVersion: number;
+  parentEvaluationId: string | null;
+  newsContentSha256: string;
+  weightConfigId: string;
+  weightConfigVersion: number;
+  promptVersion: string;
+  rubricVersion: string;
+  scores: Record<EvaluationDimensionKey, number>;
+  compositePriority: number;
+  priorityBand: PriorityBand;
+  reliabilityFlag: ReliabilityFlag;
+  claimNature: ClaimNature;
+  classifiedElements: Array<{
+    tipo: ClaimNature;
+    fragmento: string;
+    atribucion: string;
+  }>;
+  rationale: string;
+  citedSourceEvidence: Array<{
+    campo:
+      | "titulo"
+      | "resumen"
+      | "fuente"
+      | "url_canonica"
+      | "fecha_publicacion"
+      | "autor";
+    valor: string;
+  }>;
+  missingDataNotes: string[];
+  providerConfigId: string | null;
+  providerCode: string;
+  modelName: string;
+  costUsd: number;
+  evaluatedByAdminId: string | null;
+  evaluatedByJobId: string | null;
+  createdAt: string;
+  isStale: boolean;
+}
+
+export interface EvaluationWeightConfigSummaryView {
+  id: string;
+  versionNumber: number;
+  isActive: boolean;
+  weights: Record<EvaluationDimensionKey, number>;
+  rubricVersion: string;
+  changeReason: string;
+  createdBy: string | null;
+  createdAt: string;
+}
+
 export interface NewsItemView {
   id: string;
   sourceId: string | null;
@@ -216,10 +299,12 @@ export interface NewsItemView {
   consultedAt: string | null;
   lifecycleStatus: string;
   selectionGate: "awaiting_approval" | "approved" | "rejected";
+  contentSha256: string;
   dedupeClusterKey: string | null;
   duplicateCount: number;
   groupedDuplicates: GroupedDuplicateItem[];
   rawPayload: Record<string, unknown>;
+  evaluation: NewsEvaluationSummaryView | null;
   createdAt: string;
 }
 
@@ -264,6 +349,8 @@ export interface NewsCenterSnapshot {
   sources: NewsSourceRecord[];
   fetchLogs: SourceFetchLogRecord[];
   recentJobs: ResearchJobRecord[];
+  activeWeightConfig: EvaluationWeightConfigSummaryView | null;
+  weightConfigHistory: EvaluationWeightConfigSummaryView[];
   availableMediaOutlets: string[];
   coverageCounts: Record<NewsRegion, number>;
   totals: {
@@ -273,6 +360,9 @@ export interface NewsCenterSnapshot {
     failedFetchesLast24h: number;
     resumableJobs: number;
     totalRunCostUsd: number;
+    evaluatedItems: number;
+    lowReliabilityItems: number;
+    totalEvaluationCostUsd: number;
   };
 }
 

@@ -50,10 +50,16 @@ const EXPECTED_US010_NEWS_TABLES = [
   "news_source_fetch_logs",
 ] as const;
 
+const EXPECTED_US011_EVALUATION_TABLES = [
+  "editorial_evaluation_weight_configs",
+  "news_editorial_evaluations",
+] as const;
+
 const ALL_EXPECTED_TABLES = [
   ...EXPECTED_MVP_TABLES,
   ...EXPECTED_US007_DOSSIER_TABLES,
   ...EXPECTED_US010_NEWS_TABLES,
+  ...EXPECTED_US011_EVALUATION_TABLES,
 ] as const;
 
 function readAllMigrations(): Array<{ name: string; sql: string }> {

@@ -34,6 +34,12 @@ import {
   type TriggerResearchRunInput,
 } from "@/lib/news/schema";
 import { assertServerEnvironment } from "@/lib/env.server";
+import {
+  mapNewsEvaluationRow,
+  mapWeightConfigRow,
+  type DbEvaluationWeightConfigRow,
+  type DbNewsEditorialEvaluationRow,
+} from "@/lib/news/evaluation-server";
 
 // =============================================================================
 // Tipos crudos de PostgreSQL
@@ -82,6 +88,9 @@ export interface DbNewsItemResearchRow {
   duplicate_of_news_item_id: string | null;
   similarity_score: number | null;
   collected_by_job_id: string | null;
+  latest_evaluation_id?: string | null;
+  reliability_flag?: "normal" | "baja_confiabilidad" | null;
+  claim_nature?: "hecho" | "declaracion" | "version" | "opinion" | null;
   created_at: string;
 }
 
@@ -379,40 +388,60 @@ export async function getNewsCenterSnapshot(
   const filters: NewsCenterFilters = parsedFilters.success ? parsedFilters.data : {};
 
   try {
-    const [itemsRes, sourcesRes, logsRes, jobsRes] = await Promise.all([
-      client
-        .from("news_items")
-        .select(
-          "id, source_id, external_ref, title, summary, region_scope, suggested_section_key, lifecycle_status, selection_gate, content_sha256, published_source_at, canonical_url, media_outlet, author_name, language_code, regions, topic_key, consulted_at, raw_payload, dedupe_cluster_key, duplicate_of_news_item_id, similarity_score, collected_by_job_id, created_at",
-        )
-        .order("created_at", { ascending: false })
-        .limit(300),
-      client
-        .from("editorial_sources")
-        .select(
-          "id, slug, name, source_type, region_scope, base_url, reliability_tier, topics, fetch_config, schedule_cron, rate_limit_per_hour, is_active, last_consulted_at, last_fetch_status, last_error, created_at",
-        )
-        .order("region_scope", { ascending: true })
-        .limit(100),
-      client
-        .from("news_source_fetch_logs")
-        .select(
-          "id, production_job_id, source_id, consulted_at, status, http_status, items_fetched, items_created, items_deduplicated, duration_ms, cache_hit, cost_usd, error_code, error_message, metadata, created_at",
-        )
-        .order("consulted_at", { ascending: false })
-        .limit(100),
-      client
-        .from("production_jobs")
-        .select(
-          "id, job_type, idempotency_key, status, attempt_count, max_attempts, next_retry_at, checkpoint_payload, input_payload, output_payload, error_code, error_message, started_at, finished_at, created_at",
-        )
-        .eq("job_type", "news_research")
-        .order("created_at", { ascending: false })
-        .limit(25),
-    ]);
+    const [itemsRes, sourcesRes, logsRes, jobsRes, weightsRes, evaluationsRes] =
+      await Promise.all([
+        client
+          .from("news_items")
+          .select(
+            "id, source_id, external_ref, title, summary, region_scope, suggested_section_key, lifecycle_status, selection_gate, content_sha256, published_source_at, canonical_url, media_outlet, author_name, language_code, regions, topic_key, consulted_at, raw_payload, dedupe_cluster_key, duplicate_of_news_item_id, similarity_score, collected_by_job_id, latest_evaluation_id, reliability_flag, claim_nature, created_at",
+          )
+          .order("created_at", { ascending: false })
+          .limit(300),
+        client
+          .from("editorial_sources")
+          .select(
+            "id, slug, name, source_type, region_scope, base_url, reliability_tier, topics, fetch_config, schedule_cron, rate_limit_per_hour, is_active, last_consulted_at, last_fetch_status, last_error, created_at",
+          )
+          .order("region_scope", { ascending: true })
+          .limit(100),
+        client
+          .from("news_source_fetch_logs")
+          .select(
+            "id, production_job_id, source_id, consulted_at, status, http_status, items_fetched, items_created, items_deduplicated, duration_ms, cache_hit, cost_usd, error_code, error_message, metadata, created_at",
+          )
+          .order("consulted_at", { ascending: false })
+          .limit(100),
+        client
+          .from("production_jobs")
+          .select(
+            "id, job_type, idempotency_key, status, attempt_count, max_attempts, next_retry_at, checkpoint_payload, input_payload, output_payload, error_code, error_message, started_at, finished_at, created_at",
+          )
+          .eq("job_type", "news_research")
+          .order("created_at", { ascending: false })
+          .limit(25),
+        client
+          .from("editorial_evaluation_weight_configs")
+          .select(
+            "id, version_number, is_active, weights, rubric_version, change_reason, created_by, created_at",
+          )
+          .order("version_number", { ascending: false })
+          .limit(50),
+        client
+          .from("news_editorial_evaluations")
+          .select(
+            "id, news_item_id, evaluation_version, parent_evaluation_id, news_content_sha256, weight_config_id, weight_config_version, prompt_version, rubric_version, scores, composite_priority, priority_band, reliability_flag, claim_nature, classified_elements, rationale, cited_source_evidence, missing_data_notes, provider_config_id, provider_code, model_name, cost_usd, evaluated_by_admin_id, evaluated_by_job_id, created_at",
+          )
+          .order("evaluation_version", { ascending: false })
+          .limit(500),
+      ]);
 
     const firstError =
-      itemsRes.error ?? sourcesRes.error ?? logsRes.error ?? jobsRes.error;
+      itemsRes.error ??
+      sourcesRes.error ??
+      logsRes.error ??
+      jobsRes.error ??
+      weightsRes.error ??
+      evaluationsRes.error;
     if (firstError) {
       return {
         status: "error",
@@ -421,6 +450,8 @@ export async function getNewsCenterSnapshot(
         sources: [],
         fetchLogs: [],
         recentJobs: [],
+        activeWeightConfig: null,
+        weightConfigHistory: [],
         availableMediaOutlets: [],
         coverageCounts: emptyCoverageCounts(),
         totals: {
@@ -430,6 +461,9 @@ export async function getNewsCenterSnapshot(
           failedFetchesLast24h: 0,
           resumableJobs: 0,
           totalRunCostUsd: 0,
+          evaluatedItems: 0,
+          lowReliabilityItems: 0,
+          totalEvaluationCostUsd: 0,
         },
       };
     }
@@ -438,6 +472,22 @@ export async function getNewsCenterSnapshot(
     const dbSources = (sourcesRes.data ?? []) as DbEditorialSourceRow[];
     const dbLogs = (logsRes.data ?? []) as DbSourceFetchLogRow[];
     const dbJobs = (jobsRes.data ?? []) as DbProductionJobRow[];
+    const dbWeightConfigs = (weightsRes.data ?? []) as DbEvaluationWeightConfigRow[];
+    const dbEvaluations = (evaluationsRes.data ?? []) as DbNewsEditorialEvaluationRow[];
+
+    const weightConfigHistory = dbWeightConfigs
+      .map(mapWeightConfigRow)
+      .sort((a, b) => b.versionNumber - a.versionNumber);
+    const activeWeightConfig =
+      weightConfigHistory.find((w) => w.isActive) ?? weightConfigHistory[0] ?? null;
+
+    const latestEvalByNewsId = new Map<string, DbNewsEditorialEvaluationRow>();
+    for (const ev of dbEvaluations) {
+      const existing = latestEvalByNewsId.get(ev.news_item_id);
+      if (!existing || ev.evaluation_version > existing.evaluation_version) {
+        latestEvalByNewsId.set(ev.news_item_id, ev);
+      }
+    }
 
     const sources = dbSources.map(mapSourceRow);
     const sourceById = new Map(sources.map((s) => [s.id, s]));
@@ -478,6 +528,14 @@ export async function getNewsCenterSnapshot(
             ? (row.suggested_section_key as NewsTopic)
             : "general";
 
+      const latestEvalRow = latestEvalByNewsId.get(row.id) ?? null;
+      const mappedEvaluation = latestEvalRow
+        ? mapNewsEvaluationRow(latestEvalRow, {
+            currentContentSha256: row.content_sha256,
+            activeWeightConfigVersion: activeWeightConfig?.versionNumber ?? null,
+          })
+        : null;
+
       return {
         id: row.id,
         sourceId: row.source_id,
@@ -494,10 +552,17 @@ export async function getNewsCenterSnapshot(
         consultedAt: row.consulted_at,
         lifecycleStatus: row.lifecycle_status,
         selectionGate: row.selection_gate,
+        contentSha256: row.content_sha256,
         dedupeClusterKey: row.dedupe_cluster_key,
         duplicateCount: grouped.length,
         groupedDuplicates: grouped,
         rawPayload: row.raw_payload ?? {},
+        evaluation: mappedEvaluation
+          ? {
+              ...mappedEvaluation,
+              isStale: Boolean(mappedEvaluation.isStale),
+            }
+          : null,
         createdAt: row.created_at,
       };
     });
@@ -511,33 +576,71 @@ export async function getNewsCenterSnapshot(
       }
     }
 
-    const filteredItems = allPrimaryViews.filter((item) => {
-      if (filters.region && !item.regions.includes(filters.region) && item.regionScope !== filters.region) {
-        return false;
-      }
-      if (filters.topic && item.topicKey !== filters.topic) {
-        return false;
-      }
-      if (
-        filters.media &&
-        !item.mediaOutlet.toLowerCase().includes(filters.media.toLowerCase())
-      ) {
-        return false;
-      }
-      if (filters.date) {
-        const refDate = (item.consultedAt ?? item.createdAt).slice(0, 10);
-        if (refDate !== filters.date) return false;
-      }
-      if (filters.query) {
-        const q = filters.query.toLowerCase();
-        const matches =
-          item.title.toLowerCase().includes(q) ||
-          item.summary.toLowerCase().includes(q) ||
-          item.mediaOutlet.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
-      return true;
-    });
+    const filteredItems = allPrimaryViews
+      .filter((item) => {
+        if (filters.region && !item.regions.includes(filters.region) && item.regionScope !== filters.region) {
+          return false;
+        }
+        if (filters.topic && item.topicKey !== filters.topic) {
+          return false;
+        }
+        if (
+          filters.media &&
+          !item.mediaOutlet.toLowerCase().includes(filters.media.toLowerCase())
+        ) {
+          return false;
+        }
+        if (filters.date) {
+          const refDate = (item.consultedAt ?? item.createdAt).slice(0, 10);
+          if (refDate !== filters.date) return false;
+        }
+        if (filters.query) {
+          const q = filters.query.toLowerCase();
+          const matches =
+            item.title.toLowerCase().includes(q) ||
+            item.summary.toLowerCase().includes(q) ||
+            item.mediaOutlet.toLowerCase().includes(q);
+          if (!matches) return false;
+        }
+        if (filters.dimension) {
+          if (!item.evaluation) return false;
+          const threshold = filters.minScore ?? 60;
+          if (item.evaluation.scores[filters.dimension] < threshold) return false;
+        }
+        if (filters.priorityBand) {
+          if (!item.evaluation || item.evaluation.priorityBand !== filters.priorityBand) {
+            return false;
+          }
+        }
+        if (filters.claimNature) {
+          if (!item.evaluation || item.evaluation.claimNature !== filters.claimNature) {
+            return false;
+          }
+        }
+        if (filters.reliabilityFlag) {
+          if (
+            !item.evaluation ||
+            item.evaluation.reliabilityFlag !== filters.reliabilityFlag
+          ) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (filters.sortBy === "consulted_at") {
+          return (b.consultedAt ?? b.createdAt).localeCompare(
+            a.consultedAt ?? a.createdAt,
+          );
+        }
+        // Ordenamiento por defecto US-011: prioridad compuesta DESC (evaluadas primero)
+        const pa = a.evaluation ? a.evaluation.compositePriority : -1;
+        const pb = b.evaluation ? b.evaluation.compositePriority : -1;
+        if (pb !== pa) return pb - pa;
+        return (b.consultedAt ?? b.createdAt).localeCompare(
+          a.consultedAt ?? a.createdAt,
+        );
+      });
 
     const fetchLogs: SourceFetchLogRecord[] = dbLogs.map((log) => {
       const src = sourceById.get(log.source_id);
@@ -595,6 +698,13 @@ export async function getNewsCenterSnapshot(
     const totalRunCostUsd = Number(
       fetchLogs.reduce((acc, log) => acc + log.costUsd, 0).toFixed(6),
     );
+    const evaluatedItems = allPrimaryViews.filter((i) => i.evaluation !== null).length;
+    const lowReliabilityItems = allPrimaryViews.filter(
+      (i) => i.evaluation?.reliabilityFlag === "baja_confiabilidad",
+    ).length;
+    const totalEvaluationCostUsd = Number(
+      dbEvaluations.reduce((acc, ev) => acc + Number(ev.cost_usd ?? 0), 0).toFixed(6),
+    );
 
     return {
       status: "ready",
@@ -602,6 +712,8 @@ export async function getNewsCenterSnapshot(
       sources,
       fetchLogs,
       recentJobs,
+      activeWeightConfig,
+      weightConfigHistory,
       availableMediaOutlets: Array.from(mediaSet).sort(),
       coverageCounts,
       totals: {
@@ -611,6 +723,9 @@ export async function getNewsCenterSnapshot(
         failedFetchesLast24h,
         resumableJobs: recentJobs.filter((j) => j.isResumable).length,
         totalRunCostUsd,
+        evaluatedItems,
+        lowReliabilityItems,
+        totalEvaluationCostUsd,
       },
     };
   } catch {
@@ -621,6 +736,8 @@ export async function getNewsCenterSnapshot(
       sources: [],
       fetchLogs: [],
       recentJobs: [],
+      activeWeightConfig: null,
+      weightConfigHistory: [],
       availableMediaOutlets: [],
       coverageCounts: emptyCoverageCounts(),
       totals: {
@@ -630,6 +747,9 @@ export async function getNewsCenterSnapshot(
         failedFetchesLast24h: 0,
         resumableJobs: 0,
         totalRunCostUsd: 0,
+        evaluatedItems: 0,
+        lowReliabilityItems: 0,
+        totalEvaluationCostUsd: 0,
       },
     };
   }

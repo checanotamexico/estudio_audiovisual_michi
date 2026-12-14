@@ -101,6 +101,11 @@ const eslintConfig = defineConfig([
                 "Los componentes de cliente no pueden importar servicios server-only del Centro de Noticias.",
             },
             {
+              name: "@/lib/news/evaluation-server",
+              message:
+                "Los componentes de cliente no pueden importar el servicio server-only de evaluación editorial.",
+            },
+            {
               name: "@/lib/news/http",
               message:
                 "Los componentes de cliente no pueden importar helpers server-only de API del Centro de Noticias.",
@@ -128,6 +133,7 @@ const eslintConfig = defineConfig([
                 "**/editorial/server",
                 "**/editorial/http",
                 "**/news/server",
+                "**/news/evaluation-server",
                 "**/news/http",
                 "**/news/worker",
                 "**/env.server",
