@@ -1,0 +1,65 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { logoutAction } from "@/app/actions/auth";
+import { LogoutButton } from "@/components/auth/LogoutButton";
+import { ADMIN_HOME_PATH } from "@/lib/auth/routes";
+import { requireAdminSession } from "@/lib/auth/server";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Panel administrativo · Estudio Audiovisual Michinoticiero",
+  description:
+    "Panel interno protegido para la operación editorial del Estudio Audiovisual Michinoticiero.",
+};
+
+export default async function AdminLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  const session = await requireAdminSession({ nextPath: ADMIN_HOME_PATH });
+
+  return (
+    <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-6 py-8 md:px-10">
+      <header className="mb-10 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div className="flex items-center gap-4">
+          <Link href={ADMIN_HOME_PATH} className="group">
+            <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-300 group-hover:text-amber-200">
+              Michinoticiero
+            </p>
+            <p className="mt-1 text-sm text-slate-400">
+              Estudio audiovisual · Panel administrativo
+            </p>
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-200">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2 w-2 rounded-full bg-emerald-400"
+            />
+            <span>Sesión activa</span>
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-right">
+            <p className="text-xs font-medium text-slate-100">
+              {session.profile.displayName}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              Administrador{session.email ? ` · ${session.email}` : ""}
+            </p>
+          </div>
+
+          <LogoutButton action={logoutAction} />
+        </div>
+      </header>
+
+      <div className="flex-1">{children}</div>
+
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-8 text-xs text-slate-500">
+        <span>Estudio Audiovisual Michinoticiero · Acceso restringido al administrador</span>
+        <span>Zona horaria operativa: {session.profile.timezone}</span>
+      </footer>
+    </div>
+  );
+}

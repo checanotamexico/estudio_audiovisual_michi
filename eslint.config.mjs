@@ -6,7 +6,7 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ["src/app/**/*.{ts,tsx}"],
+    files: ["src/app/**/*.{ts,tsx}", "src/components/**/*.{ts,tsx}"],
     ignores: ["src/app/api/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
@@ -29,6 +29,56 @@ const eslintConfig = defineConfig([
               group: ["**/supabase/admin", "**/env.server"],
               message:
                 "No importes módulos privilegiados de servidor desde capas de UI.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/components/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/lib/supabase/admin",
+              message:
+                "Los componentes de cliente no pueden importar el cliente admin.",
+            },
+            {
+              name: "@/lib/supabase/server",
+              message:
+                "Los componentes de cliente no pueden importar el cliente SSR de servidor.",
+            },
+            {
+              name: "@/lib/supabase/proxy",
+              message:
+                "Los componentes de cliente no pueden importar el proxy de servidor.",
+            },
+            {
+              name: "@/lib/auth/server",
+              message:
+                "Los componentes de cliente no pueden importar utilidades server-only de autenticación.",
+            },
+            {
+              name: "@/lib/env.server",
+              message:
+                "Los componentes de cliente no pueden importar variables privadas de servidor.",
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                "**/supabase/admin",
+                "**/supabase/server",
+                "**/supabase/proxy",
+                "**/auth/server",
+                "**/env.server",
+              ],
+              message:
+                "Los componentes de cliente no pueden importar módulos exclusivos de servidor.",
             },
           ],
         },
