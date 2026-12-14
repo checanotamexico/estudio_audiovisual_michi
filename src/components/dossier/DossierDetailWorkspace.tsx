@@ -17,6 +17,12 @@ import {
   type DossierDetailSnapshot,
 } from "@/lib/dossier/types";
 import {
+  DEFAULT_VERIFICATION_POLICY,
+  type InconsistencySeverity,
+  type VerificationReportStatus,
+  type VerifiedClaimClassification,
+} from "@/lib/dossier/verification";
+import {
   INITIAL_DOSSIER_ACTION_STATE,
   type DossierActionState,
 } from "@/lib/dossier/validation";
@@ -33,11 +39,41 @@ interface DossierDetailWorkspaceProps {
   onAddClaim: ActionFn;
   onAddEvidence: ActionFn;
   onAddVerification: ActionFn;
+  onRunSourceVerification: ActionFn;
+  onSaveVerificationPolicy: ActionFn;
   onCreateVersion: ActionFn;
   onCreateCorrection: ActionFn;
 }
 
 type TabId = "sources" | "claims" | "verifications" | "history" | "production";
+
+const REPORT_STATUS_STYLES: Record<VerificationReportStatus, { label: string; style: string }> = {
+  verificado: {
+    label: "Verificado",
+    style: "border-emerald-400/40 bg-emerald-500/15 text-emerald-200",
+  },
+  con_inconsistencias: {
+    label: "Con inconsistencias",
+    style: "border-amber-300/45 bg-amber-400/15 text-amber-200",
+  },
+  verificacion_insuficiente: {
+    label: "verificacion_insuficiente",
+    style: "border-rose-400/45 bg-rose-500/15 text-rose-200",
+  },
+};
+
+const SEVERITY_STYLES: Record<InconsistencySeverity, string> = {
+  alta: "border-rose-400/45 bg-rose-500/15 text-rose-200",
+  media: "border-amber-300/45 bg-amber-300/15 text-amber-200",
+  baja: "border-sky-300/40 bg-sky-400/15 text-sky-200",
+};
+
+const REPORT_CLAIM_LABELS: Record<VerifiedClaimClassification, string> = {
+  hecho: "Hecho",
+  declaracion: "Declaración",
+  version: "Versión",
+  opinion: "Opinión",
+};
 
 const CLASSIFICATION_LABELS: Record<ClaimClassification, { label: string; style: string }> = {
   fact: { label: "Hecho comprobado", style: "border-emerald-400/35 bg-emerald-500/10 text-emerald-200" },
@@ -66,6 +102,8 @@ export function DossierDetailWorkspace({
   onAddClaim,
   onAddEvidence,
   onAddVerification,
+  onRunSourceVerification,
+  onSaveVerificationPolicy,
   onCreateVersion,
   onCreateCorrection,
 }: DossierDetailWorkspaceProps) {
@@ -87,6 +125,14 @@ export function DossierDetailWorkspace({
     onAddVerification,
     INITIAL_DOSSIER_ACTION_STATE,
   );
+  const [autoVerifyState, autoVerifyAction, isRunningAutoVerify] = useActionState(
+    onRunSourceVerification,
+    INITIAL_DOSSIER_ACTION_STATE,
+  );
+  const [policyState, savePolicyAction, isSavingPolicy] = useActionState(
+    onSaveVerificationPolicy,
+    INITIAL_DOSSIER_ACTION_STATE,
+  );
   const [versionState, versionAction, isCreatingVersion] = useActionState(
     onCreateVersion,
     INITIAL_DOSSIER_ACTION_STATE,
@@ -105,11 +151,18 @@ export function DossierDetailWorkspace({
   }
 
   const { dossier, integrity } = snapshot;
+  const verificationReports = snapshot.verificationReports ?? [];
+  const latestReport = verificationReports[0] ?? null;
+  const activePolicy = snapshot.activeVerificationPolicy ?? null;
 
   const tabs: Array<{ id: TabId; label: string; count: number }> = [
     { id: "sources", label: "Fuentes", count: snapshot.sources.length },
     { id: "claims", label: "Afirmaciones y Evidencias", count: snapshot.claims.length + snapshot.evidences.length },
-    { id: "verifications", label: "Verificaciones y Contrastes", count: snapshot.verifications.length },
+    {
+      id: "verifications",
+      label: "Verificaciones y Contrastes",
+      count: verificationReports.length + snapshot.verifications.length,
+    },
     { id: "history", label: "Versiones y Correcciones", count: snapshot.versions.length + snapshot.corrections.length },
     { id: "production", label: "Producción y Auditoría", count: snapshot.productionEditions.length },
   ];
@@ -148,6 +201,13 @@ export function DossierDetailWorkspace({
               <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs text-slate-400">
                 Selección mesa: {dossier.newsSelectionGate}
               </span>
+              {latestReport ? (
+                <span
+                  className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${REPORT_STATUS_STYLES[latestReport.verificationStatus].style}`}
+                >
+                  US-012 v{latestReport.reportVersion}: {REPORT_STATUS_STYLES[latestReport.verificationStatus].label}
+                </span>
+              ) : null}
             </div>
 
             <h1 className="text-2xl font-semibold text-slate-100 md:text-3xl">
@@ -413,9 +473,348 @@ export function DossierDetailWorkspace({
       {/* TAB 3: VERIFICACIONES */}
       {activeTab === "verifications" ? (
         <section aria-label="Verificaciones y contraste de fuentes" className="space-y-6">
+          {/* Panel US-012: Verificación automatizada de fuentes independientes */}
+          <div className="space-y-4 rounded-2xl border border-emerald-400/25 bg-[#111c2e] p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-300">
+                  US-012 · Verificación de fuentes independientes (FR-09 / FR-21 / FR-22)
+                </p>
+                <h2 className="mt-1 text-base font-semibold text-slate-100">
+                  Contraste de fuentes, detección de inconsistencias y ReporteVerificacion
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Contrasta al menos{" "}
+                  <strong className="text-slate-200">
+                    {activePolicy?.minIndependentSources ?? DEFAULT_VERIFICATION_POLICY.minIndependentSources}
+                  </strong>{" "}
+                  fuentes independientes con validación automática de enlaces y{" "}
+                  <code className="text-emerald-200">hora_consulta</code>. Si no hay fuentes suficientes,
+                  marca <code className="text-rose-200">verificacion_insuficiente</code> sin inferir veracidad.{" "}
+                  <strong>Nunca aprueba ni corrige automáticamente la noticia.</strong>
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2 text-[11px] text-slate-300">
+                <p className="font-semibold text-amber-200">
+                  Umbral activo (v{activePolicy?.versionNumber ?? 1})
+                </p>
+                <p>
+                  Prioridad ≥ {activePolicy?.minCompositePriority ?? DEFAULT_VERIFICATION_POLICY.minCompositePriority} ·
+                  Impacto ≥ {activePolicy?.minSocialImpact ?? DEFAULT_VERIFICATION_POLICY.minSocialImpact} ·
+                  Mín. {activePolicy?.minIndependentSources ?? DEFAULT_VERIFICATION_POLICY.minIndependentSources} fuentes
+                </p>
+              </div>
+            </div>
+
+            {autoVerifyState.message ? (
+              <p
+                role={autoVerifyState.status === "success" ? "status" : "alert"}
+                className={
+                  autoVerifyState.status === "success"
+                    ? "text-xs text-emerald-300"
+                    : "text-xs text-rose-300"
+                }
+              >
+                {autoVerifyState.message}
+              </p>
+            ) : null}
+
+            <form action={autoVerifyAction} className="space-y-3 rounded-xl border border-white/10 bg-[#0b1220] p-4">
+              <input type="hidden" name="dossierId" value={dossier.id} />
+              <div className="grid gap-3 sm:grid-cols-3">
+                <select
+                  name="triggerMode"
+                  defaultValue="manual"
+                  aria-label="Modo de disparo de verificación"
+                  className="rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                >
+                  <option value="manual">Disparo manual (siempre ejecuta)</option>
+                  <option value="threshold">Evaluar contra umbral de prioridad/impacto</option>
+                </select>
+                <input
+                  name="extraSourceMedium"
+                  placeholder="Fuente independiente adicional: medio (opcional)"
+                  className="rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                />
+                <input
+                  name="extraSourceUrl"
+                  type="url"
+                  placeholder="https://fuente-independiente.mx/nota (opcional)"
+                  className="rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                />
+              </div>
+              <textarea
+                name="extraSourceExcerpt"
+                rows={2}
+                placeholder="Extracto literal de la fuente independiente adicional (opcional si ya registraste >= 2 fuentes en el expediente)"
+                className="block w-full rounded-xl border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[11px] text-slate-400">
+                  Fuentes ya en el expediente: <strong className="text-slate-200">{snapshot.sources.length}</strong>
+                </span>
+                <button
+                  type="submit"
+                  disabled={isRunningAutoVerify}
+                  className="rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
+                >
+                  {isRunningAutoVerify
+                    ? "Verificando fuentes y enlaces…"
+                    : "Ejecutar verificación de fuentes (US-012)"}
+                </button>
+              </div>
+            </form>
+
+            {/* Configuración versionada del umbral */}
+            <details className="rounded-xl border border-white/10 bg-[#0b1220] p-3 text-xs">
+              <summary className="cursor-pointer font-semibold text-sky-200">
+                Configurar umbral automático de verificación (crea nueva versión inmutable)
+              </summary>
+              <form action={savePolicyAction} className="mt-3 space-y-3">
+                <input type="hidden" name="dossierId" value={dossier.id} />
+                {policyState.message ? (
+                  <p
+                    role="status"
+                    className={
+                      policyState.status === "success"
+                        ? "text-xs text-emerald-300"
+                        : "text-xs text-rose-300"
+                    }
+                  >
+                    {policyState.message}
+                  </p>
+                ) : null}
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">Prioridad compuesta mín. (0–100)</span>
+                    <input
+                      name="minCompositePriority"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      defaultValue={activePolicy?.minCompositePriority ?? DEFAULT_VERIFICATION_POLICY.minCompositePriority}
+                      className="block w-full rounded-lg border border-white/15 bg-[#111c2e] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">Impacto social mín. (0–100)</span>
+                    <input
+                      name="minSocialImpact"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      defaultValue={activePolicy?.minSocialImpact ?? DEFAULT_VERIFICATION_POLICY.minSocialImpact}
+                      className="block w-full rounded-lg border border-white/15 bg-[#111c2e] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">Fuentes independientes mín. (≥ 2)</span>
+                    <input
+                      name="minIndependentSources"
+                      type="number"
+                      min={2}
+                      max={10}
+                      step={1}
+                      defaultValue={activePolicy?.minIndependentSources ?? DEFAULT_VERIFICATION_POLICY.minIndependentSources}
+                      className="block w-full rounded-lg border border-white/15 bg-[#111c2e] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                    />
+                  </label>
+                </div>
+                <input
+                  name="changeReason"
+                  required
+                  minLength={8}
+                  placeholder="Motivo del cambio de umbral (obligatorio) *"
+                  className="block w-full rounded-lg border border-white/15 bg-[#111c2e] px-3 py-2 text-xs text-slate-100"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isSavingPolicy}
+                    className="rounded-xl bg-sky-300 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-200 disabled:opacity-50"
+                  >
+                    {isSavingPolicy ? "Guardando política…" : "Guardar nueva versión de umbral"}
+                  </button>
+                </div>
+              </form>
+            </details>
+          </div>
+
+          {/* Historial versionado de ReporteVerificacion */}
+          {verificationReports.length > 0 ? (
+            <div className="space-y-4">
+              <h3 className="text-sm font-semibold text-slate-100">
+                Reportes de verificación versionados ({verificationReports.length})
+              </h3>
+              {verificationReports.map((rep) => (
+                <article
+                  key={rep.id}
+                  className="space-y-4 rounded-2xl border border-white/10 bg-[#111c2e]/90 p-5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono font-semibold text-amber-200">
+                        Reporte v{rep.reportVersion}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-semibold ${REPORT_STATUS_STYLES[rep.verificationStatus].style}`}
+                      >
+                        {REPORT_STATUS_STYLES[rep.verificationStatus].label}
+                      </span>
+                      <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-slate-300">
+                        Fuentes independientes: {rep.independentSourcesCount}/{rep.minimumSourcesRequired}
+                      </span>
+                      <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-slate-400">
+                        Modo: {rep.triggerMode} · Política v{rep.policyVersion}
+                      </span>
+                    </div>
+                    <span className="text-slate-400">
+                      {rep.generatedByLabel} · {formatTimestamp(rep.createdAt, timezone)}
+                    </span>
+                  </div>
+
+                  <p className="leading-5 text-slate-200">{rep.summary}</p>
+
+                  {rep.verificationStatus === "verificacion_insuficiente" && rep.insufficientReason ? (
+                    <div className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-3 text-rose-100">
+                      <p className="font-semibold text-rose-200">
+                        Verificación insuficiente — no se infiere veracidad:
+                      </p>
+                      <p className="mt-1">{rep.insufficientReason}</p>
+                    </div>
+                  ) : null}
+
+                  {/* Inconsistencias detectadas */}
+                  {rep.inconsistencies.length > 0 ? (
+                    <div className="space-y-2 rounded-xl border border-amber-300/30 bg-amber-400/[0.06] p-3">
+                      <p className="font-semibold text-amber-200">
+                        Inconsistencias detectadas ({rep.inconsistencies.length})
+                      </p>
+                      <ul className="space-y-2">
+                        {rep.inconsistencies.map((inc, idx) => (
+                          <li
+                            key={idx}
+                            className="rounded-lg border border-white/10 bg-[#0b1220] p-2.5 space-y-1"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${SEVERITY_STYLES[inc.severidad]}`}
+                              >
+                                severidad: {inc.severidad}
+                              </span>
+                              <span className="font-mono text-[11px] font-semibold text-slate-100">
+                                campo: {inc.campo}
+                              </span>
+                            </div>
+                            <p className="text-slate-200">{inc.descripcion}</p>
+                            <p className="text-[11px] text-amber-100">
+                              Valores en conflicto: {inc.valores_en_conflicto.join("  vs.  ")}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {/* Fuentes consultadas con hora_consulta y estado de enlace */}
+                  {rep.sourcesConsulted.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="font-semibold text-slate-300">
+                        Fuentes consultadas ({rep.sourcesConsulted.length})
+                      </p>
+                      <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#0b1220]">
+                        <table className="w-full min-w-[680px] text-left text-[11px]">
+                          <thead>
+                            <tr className="border-b border-white/10 text-slate-400">
+                              <th className="p-2.5">Medio / Dominio</th>
+                              <th className="p-2.5">Enlace</th>
+                              <th className="p-2.5">Validación</th>
+                              <th className="p-2.5">Fecha pub.</th>
+                              <th className="p-2.5">Hora consulta</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {rep.sourcesConsulted.map((src, idx) => (
+                              <tr key={idx} className="text-slate-200">
+                                <td className="p-2.5">
+                                  <strong>{src.medio}</strong>
+                                  <span className="block font-mono text-[10px] text-slate-400">
+                                    {src.dominio}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 max-w-[260px] truncate font-mono text-sky-300">
+                                  <a href={src.url} target="_blank" rel="noreferrer" className="hover:underline">
+                                    {src.url}
+                                  </a>
+                                </td>
+                                <td className="p-2.5 font-mono">
+                                  {src.link_valido ? (
+                                    <span className="text-emerald-300">
+                                      OK ({src.http_status ?? 200})
+                                    </span>
+                                  ) : (
+                                    <span className="text-rose-300">
+                                      Falló ({src.http_status ?? "sin resp."})
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="p-2.5 text-slate-400">{src.fecha_publicacion}</td>
+                                <td className="p-2.5 text-emerald-200">
+                                  {formatTimestamp(src.hora_consulta, timezone)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Afirmaciones vinculadas a fuentes (sin afirmaciones huérfanas) */}
+                  {rep.claimsReport.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="font-semibold text-slate-300">
+                        Afirmaciones clasificadas y vinculadas a fuente ({rep.claimsReport.length})
+                      </p>
+                      <ul className="space-y-1.5">
+                        {rep.claimsReport.map((c) => (
+                          <li
+                            key={c.claim_id}
+                            className="rounded-lg border border-white/10 bg-[#0b1220] p-2.5"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 font-semibold text-sky-200">
+                                {REPORT_CLAIM_LABELS[c.clasificacion]}
+                              </span>
+                              <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-amber-200">
+                                {c.estado}
+                              </span>
+                              <span className="text-slate-400">Atribución: {c.atribucion}</span>
+                            </div>
+                            <p className="mt-1 text-slate-200">{c.texto}</p>
+                            <p className="mt-1 font-mono text-[10px] text-sky-300 break-all">
+                              Fuentes ({c.fuentes_urls.length}): {c.fuentes_urls.join(" · ")}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  <p className="font-mono text-[10px] text-slate-400">
+                    Proveedor: {rep.providerCode} · Modelo: {rep.modelName} · Costo: ${rep.costUsd.toFixed(4)} USD
+                  </p>
+                </article>
+              ))}
+            </div>
+          ) : null}
+
           <form action={verificationAction} className="space-y-3 rounded-2xl border border-white/10 bg-[#111c2e] p-5">
             <input type="hidden" name="dossierId" value={dossier.id} />
-            <h2 className="text-base font-semibold text-slate-100">Registrar verificación y contraste</h2>
+            <h2 className="text-base font-semibold text-slate-100">Registrar verificación y contraste manual</h2>
             {verificationState.message ? (
               <p role="status" className={verificationState.status === "success" ? "text-xs text-emerald-300" : "text-xs text-rose-300"}>
                 {verificationState.message}

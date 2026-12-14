@@ -7,6 +7,8 @@ import {
   addDossierVerificationAction,
   createDossierCorrectionAction,
   createDossierVersionAction,
+  runDossierVerificationAction,
+  saveVerificationPolicyAction,
 } from "@/app/admin/expedientes/actions";
 import { DossierDetailWorkspace } from "@/components/dossier/DossierDetailWorkspace";
 import { ADMIN_DOSSIERS_PATH } from "@/lib/auth/routes";
@@ -50,6 +52,8 @@ export default async function AdminDossierDetailPage({
         onAddClaim={addDossierClaimAction}
         onAddEvidence={addDossierEvidenceAction}
         onAddVerification={addDossierVerificationAction}
+        onRunSourceVerification={runDossierVerificationAction}
+        onSaveVerificationPolicy={saveVerificationPolicyAction}
         onCreateVersion={createDossierVersionAction}
         onCreateCorrection={createDossierCorrectionAction}
       />

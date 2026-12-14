@@ -1,3 +1,8 @@
+import type {
+  DossierVerificationReportRecord,
+  VerificationPolicyRecord,
+} from "@/lib/dossier/verification";
+
 export const REGION_SCOPES = [
   "mexico",
   "queretaro",
@@ -388,6 +393,9 @@ export interface DossierDetailSnapshot {
   claims: DossierClaimRecord[];
   evidences: DossierEvidenceRecord[];
   verifications: DossierVerificationRecord[];
+  verificationReports?: DossierVerificationReportRecord[];
+  activeVerificationPolicy?: VerificationPolicyRecord | null;
+  verificationPolicyHistory?: VerificationPolicyRecord[];
   versions: DossierVersionRecord[];
   corrections: DossierCorrectionRecord[];
   productionEditions: DossierProductionEditionLink[];
