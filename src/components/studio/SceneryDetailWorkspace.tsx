@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { evaluateSceneryVersionReviewReadiness } from "@/lib/scenery/rules";
 import {
   ENVIRONMENT_CATEGORIES,
   INITIAL_SCENERY_ACTION_STATE,
@@ -13,6 +14,7 @@ import {
   type SceneryItemRecord,
   type SceneryStudioSnapshot,
 } from "@/lib/scenery/types";
+import type { MediaAssetRecord } from "@/lib/studio/types";
 
 interface SceneryDetailWorkspaceProps {
   item: SceneryItemRecord;
@@ -64,6 +66,78 @@ function ActionFeedback({ state }: { state: SceneryActionState }) {
   );
 }
 
+function formatSpecEntries(spec: Record<string, unknown>): Array<[string, string]> {
+  return Object.entries(spec)
+    .filter(([, value]) => value !== null && value !== undefined && String(value).trim().length > 0)
+    .map(([key, value]) => [
+      key,
+      typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? String(value)
+        : JSON.stringify(value),
+    ]);
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function AssetInspectionCard({
+  label,
+  assetId,
+  asset,
+}: {
+  label: string;
+  assetId: string;
+  asset: MediaAssetRecord | null;
+}) {
+  if (!asset) {
+    return (
+      <div className="rounded-lg border border-rose-400/40 bg-rose-500/10 p-3 text-xs text-rose-100">
+        <p className="font-semibold">{label}: registro no disponible en media_assets</p>
+        <p className="mt-1 font-mono text-[11px] text-rose-200/80">asset_id: {assetId}</p>
+      </div>
+    );
+  }
+
+  const isProductive = Boolean(asset.signedPreview?.isProductive);
+  const existsInLocalMemory = Boolean(asset.signedPreview?.existsInLocalMemory);
+
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold text-slate-100">{label}</p>
+        <span
+          className={
+            isProductive
+              ? "rounded-md border border-emerald-400/35 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-medium text-emerald-200"
+              : existsInLocalMemory
+                ? "rounded-md border border-amber-300/35 bg-amber-300/10 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                : "rounded-md border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-medium text-rose-200"
+          }
+        >
+          {isProductive
+            ? "Storage productivo"
+            : existsInLocalMemory
+              ? "Local efímero (en memoria · sin visor)"
+              : "Binario no disponible en memoria local"}
+        </span>
+      </div>
+      <p className="mt-1 break-all font-mono text-[11px] text-teal-200">{asset.storageKey}</p>
+      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
+        <span>Clase: {asset.assetClass}</span>
+        <span>MIME: {asset.mimeType}</span>
+        <span>Tamaño: {formatBytes(asset.byteSize)}</span>
+        <span>Proveedor: {asset.storageProvider}</span>
+      </div>
+      <p className="mt-1 break-all font-mono text-[10px] text-slate-400">
+        sha256: {asset.sha256}
+      </p>
+    </div>
+  );
+}
+
 export function SceneryDetailWorkspace({
   item,
   snapshot,
@@ -79,6 +153,7 @@ export function SceneryDetailWorkspace({
   const [selectedVersionId, setSelectedVersionId] = useState<string>(
     item.activeVersion?.id ?? item.latestVersion?.id ?? "",
   );
+  const [confirmedVersionId, setConfirmedVersionId] = useState<string>("");
   const [metaState, metaAction, metaPending] = useActionState(
     onUpdateMetadata,
     INITIAL_SCENERY_ACTION_STATE,
@@ -117,6 +192,12 @@ export function SceneryDetailWorkspace({
     item.latestVersion ??
     null;
 
+  const reviewReadiness = selectedVersion
+    ? evaluateSceneryVersionReviewReadiness(selectedVersion)
+    : null;
+  const reviewConfirmedForSelected =
+    selectedVersion !== null && confirmedVersionId === selectedVersion.id;
+
   const allowedCategories =
     item.itemKind === "environment" ? ENVIRONMENT_CATEGORIES : PROP_CATEGORIES;
 
@@ -127,11 +208,29 @@ export function SceneryDetailWorkspace({
   );
   const model3dAssets = snapshot.availableMediaAssets.filter(
     (a) =>
-      a.mimeType.startsWith("model/") || a.mimeType === "application/octet-stream",
+      (a.assetClass === "original_source" || a.assetClass === "character_3d_model") &&
+      (a.mimeType.startsWith("model/") || a.mimeType === "application/octet-stream"),
   );
+  const additionalCompatibleAssets = snapshot.availableMediaAssets.filter((a) => {
+    const isVisual =
+      (a.assetClass === "scene_background" || a.assetClass === "original_source") &&
+      ["image/png", "image/jpeg", "image/webp"].includes(a.mimeType.toLowerCase());
+    const isModel =
+      (a.assetClass === "original_source" || a.assetClass === "character_3d_model") &&
+      ["model/gltf-binary", "model/gltf+json", "application/octet-stream"].includes(
+        a.mimeType.toLowerCase(),
+      );
+    return (isVisual || isModel) && a.characterId === null;
+  });
   const availableProps = snapshot.items.filter(
     (candidate) => candidate.itemKind === "prop" && candidate.id !== item.id,
   );
+  const sectionLabelByKey = new Map(
+    SCENERY_CANONICAL_SECTIONS.map((sec) => [sec.key, sec.label]),
+  );
+  const characterLinks = item.links.filter((l) => l.linkType === "character_scenery");
+  const sectionLinks = item.links.filter((l) => l.linkType === "section_scenery");
+  const propLinks = item.links.filter((l) => l.linkType === "environment_prop");
 
   return (
     <div className="space-y-8">
@@ -219,6 +318,47 @@ export function SceneryDetailWorkspace({
         <ActionFeedback state={revokeState} />
         <ActionFeedback state={activateState} />
 
+        {item.versions.length > 1 ? (
+          <div className="rounded-xl border border-white/10 bg-[#0b1220] p-4">
+            <p className="text-xs font-semibold text-slate-200">
+              Historial comparativo de versiones ({item.versions.length})
+            </p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {item.versions.map((ver) => {
+                const isSelected = selectedVersion?.id === ver.id;
+                return (
+                  <button
+                    key={ver.id}
+                    type="button"
+                    onClick={() => setSelectedVersionId(ver.id)}
+                    className={`rounded-lg border p-3 text-left text-xs transition ${
+                      isSelected
+                        ? "border-amber-300/60 bg-amber-300/10"
+                        : "border-white/10 bg-white/[0.02] hover:border-white/25"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-100">
+                        v{ver.versionNumber}
+                        {item.activeVersionId === ver.id ? " · ACTIVA" : ""}
+                      </span>
+                      <span className="font-mono text-[10px] text-amber-200">
+                        {ver.approvalGate}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-[10px] text-slate-400">
+                      sha256: {ver.specSha256.slice(0, 14)}…
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      3D: {ver.model3dAssetId ? "Sí" : "No"} · Extras: {ver.additionalRefAssetIds.length}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
         {!selectedVersion ? (
           <div className="rounded-xl border border-dashed border-white/15 p-5 text-sm text-slate-400">
             Aún no hay versiones registradas para {item.code}. Registra una referencia visual en{" "}
@@ -226,18 +366,41 @@ export function SceneryDetailWorkspace({
             abajo.
           </div>
         ) : (
-          <div className="space-y-4 rounded-xl border border-white/10 bg-[#0b1220] p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-5 rounded-xl border border-white/10 bg-[#0b1220] p-5">
+            {/* Identificación exacta de la versión inspeccionada */}
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
               <div className="space-y-1 text-xs">
-                <p className="text-slate-100">
-                  Versión <strong>v{selectedVersion.versionNumber}</strong> · Estado editorial:{" "}
-                  <strong className="text-amber-300">{selectedVersion.approvalGate}</strong>
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-md border border-amber-300/40 bg-amber-300/10 px-2 py-0.5 font-semibold text-amber-200">
+                    Versión v{selectedVersion.versionNumber}
+                  </span>
+                  <span className="rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                    Estado: {selectedVersion.approvalGate}
+                  </span>
+                  {item.activeVersionId === selectedVersion.id ? (
+                    <span className="rounded-md border border-emerald-400/40 bg-emerald-400/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
+                      VERSIÓN ACTIVA
+                    </span>
+                  ) : null}
+                </div>
                 <p className="font-mono text-[11px] text-slate-400">
+                  version_id: {selectedVersion.id}
+                </p>
+                <p className="break-all font-mono text-[11px] text-slate-300">
                   spec_sha256: {selectedVersion.specSha256}
                 </p>
                 <p className="text-slate-400">
-                  Motivo: {selectedVersion.changeReason}
+                  Creada: {selectedVersion.createdAt.slice(0, 19).replace("T", " ")} UTC · Linaje:{" "}
+                  {selectedVersion.parentVersionId
+                    ? `derivada de ${
+                        item.versions.find((v) => v.id === selectedVersion.parentVersionId)
+                          ? `v${item.versions.find((v) => v.id === selectedVersion.parentVersionId)!.versionNumber}`
+                          : selectedVersion.parentVersionId
+                      }`
+                    : "versión raíz"}
+                </p>
+                <p className="text-slate-300">
+                  Motivo del cambio: <strong>{selectedVersion.changeReason}</strong>
                 </p>
               </div>
 
@@ -260,6 +423,237 @@ export function SceneryDetailWorkspace({
                   </button>
                 </form>
               ) : null}
+            </div>
+
+            {/* Expediente de revisión de recursos y especificaciones de ESTA versión (AUD-03) */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-teal-200">
+                  Expediente de revisión de v{selectedVersion.versionNumber} (antes de aprobar o activar)
+                </h3>
+                {reviewReadiness && !reviewReadiness.hasCompleteMetadataRecord ? (
+                  <span className="rounded-md border border-rose-400/45 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-100">
+                    Recursos incompletos · Revisión bloqueada
+                  </span>
+                ) : reviewReadiness && !reviewReadiness.hasLiveProductiveVisualPreview ? (
+                  <span className="rounded-md border border-amber-300/40 bg-amber-300/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-200">
+                    Metadatos completos · Sin visor visual productivo (Opción B)
+                  </span>
+                ) : (
+                  <span className="rounded-md border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                    Recursos verificados en almacenamiento productivo
+                  </span>
+                )}
+              </div>
+
+              {reviewReadiness && reviewReadiness.warnings.length > 0 ? (
+                <div
+                  role="alert"
+                  className={`rounded-xl border px-4 py-3 text-xs leading-5 ${
+                    !reviewReadiness.hasCompleteMetadataRecord
+                      ? "border-rose-400/45 bg-rose-500/15 text-rose-100"
+                      : "border-amber-300/40 bg-amber-300/10 text-amber-100"
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {!reviewReadiness.hasCompleteMetadataRecord
+                      ? "Aprobación bloqueada: faltan registros en media_assets para esta versión."
+                      : "Advertencia de disponibilidad de binarios (Opción B · local_deterministic):"}
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                    {reviewReadiness.warnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-1.5 text-[11px] opacity-90">
+                    Mientras el almacenamiento productivo no esté habilitado, los binarios en{" "}
+                    <code>local_deterministic</code> no ofrecen visor visual/3D persistente y no
+                    deben interpretarse como revisión visual productiva completa.
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Referencias multimedia exactas de esta versión */}
+              <div className="grid gap-3 md:grid-cols-2">
+                <AssetInspectionCard
+                  label="Referencia visual maestra"
+                  assetId={selectedVersion.visualRefAssetId}
+                  asset={selectedVersion.visualRefAsset}
+                />
+
+                {selectedVersion.model3dAssetId ? (
+                  <AssetInspectionCard
+                    label="Modelo 3D vinculado"
+                    assetId={selectedVersion.model3dAssetId}
+                    asset={selectedVersion.model3dAsset}
+                  />
+                ) : (
+                  <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-xs text-slate-400">
+                    <p className="font-semibold text-slate-200">Modelo 3D</p>
+                    <p className="mt-1">Sin modelo 3D registrado en v{selectedVersion.versionNumber}.</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Referencias adicionales */}
+              <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-xs">
+                <p className="font-semibold text-slate-200">
+                  Referencias adicionales de v{selectedVersion.versionNumber} (
+                  {selectedVersion.additionalRefAssetIds.length})
+                </p>
+                {selectedVersion.additionalRefAssetIds.length === 0 ? (
+                  <p className="mt-1 text-slate-400">
+                    Sin referencias adicionales vinculadas a esta versión.
+                  </p>
+                ) : (
+                  <div className="mt-2 grid gap-2 md:grid-cols-2">
+                    {selectedVersion.additionalRefAssetIds.map((extraId) => {
+                      const resolved =
+                        selectedVersion.additionalRefAssets.find((a) => a.id === extraId) ??
+                        null;
+                      return (
+                        <AssetInspectionCard
+                          key={extraId}
+                          label="Referencia adicional"
+                          assetId={extraId}
+                          asset={resolved}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Especificaciones de estilo, espacio y metadatos técnicos */}
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-xs">
+                  <p className="font-semibold text-slate-200">Estilo visual (visual_style_spec)</p>
+                  {formatSpecEntries(selectedVersion.visualStyleSpec).length === 0 ? (
+                    <p className="mt-1 text-slate-400">Sin parámetros de estilo registrados.</p>
+                  ) : (
+                    <dl className="mt-2 space-y-1">
+                      {formatSpecEntries(selectedVersion.visualStyleSpec).map(([k, v]) => (
+                        <div key={k}>
+                          <dt className="font-mono text-[10px] text-slate-400">{k}</dt>
+                          <dd className="text-slate-200">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-xs">
+                  <p className="font-semibold text-slate-200">
+                    Espacio y utilería (spatial_and_props_spec)
+                  </p>
+                  {formatSpecEntries(selectedVersion.spatialAndPropsSpec).length === 0 ? (
+                    <p className="mt-1 text-slate-400">Sin parámetros espaciales registrados.</p>
+                  ) : (
+                    <dl className="mt-2 space-y-1">
+                      {formatSpecEntries(selectedVersion.spatialAndPropsSpec).map(([k, v]) => (
+                        <div key={k}>
+                          <dt className="font-mono text-[10px] text-slate-400">{k}</dt>
+                          <dd className="text-slate-200">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-xs">
+                  <p className="font-semibold text-slate-200">
+                    Metadatos técnicos (technical_metadata)
+                  </p>
+                  {formatSpecEntries(selectedVersion.technicalMetadata).length === 0 ? (
+                    <p className="mt-1 text-slate-400">Sin metadatos técnicos registrados.</p>
+                  ) : (
+                    <dl className="mt-2 space-y-1">
+                      {formatSpecEntries(selectedVersion.technicalMetadata).map(([k, v]) => (
+                        <div key={k}>
+                          <dt className="font-mono text-[10px] text-slate-400">{k}</dt>
+                          <dd className="text-slate-200">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </div>
+              </div>
+
+              {/* Contexto editorial: relaciones con personajes, secciones y utilería */}
+              <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-xs">
+                <p className="font-semibold text-slate-200">
+                  Relaciones con personajes, secciones y utilería ({item.code})
+                </p>
+                <div className="mt-2 grid gap-3 md:grid-cols-3">
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-400">Personajes oficiales</p>
+                    {characterLinks.length === 0 ? (
+                      <p className="mt-1 text-slate-500">Sin personajes asociados.</p>
+                    ) : (
+                      <ul className="mt-1 space-y-1 text-slate-200">
+                        {characterLinks.map((l) => (
+                          <li key={l.id}>
+                            {l.characterCode} · {l.characterName}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-400">
+                      Secciones (vínculos + section_keys)
+                    </p>
+                    {sectionLinks.length === 0 && item.sectionKeys.length === 0 ? (
+                      <p className="mt-1 text-slate-500">Sin secciones asociadas.</p>
+                    ) : (
+                      <ul className="mt-1 space-y-1 text-slate-200">
+                        {Array.from(
+                          new Set([
+                            ...item.sectionKeys,
+                            ...sectionLinks
+                              .map((l) => l.sectionKey)
+                              .filter((k): k is string => Boolean(k)),
+                          ]),
+                        ).map((secKey) => (
+                          <li key={secKey}>{sectionLabelByKey.get(secKey) ?? secKey}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-400">
+                      {item.itemKind === "environment"
+                        ? "Utilería en este escenario"
+                        : "Escenarios que usan esta utilería"}
+                    </p>
+                    {item.itemKind === "environment" ? (
+                      propLinks.length === 0 ? (
+                        <p className="mt-1 text-slate-500">Sin utilería asociada.</p>
+                      ) : (
+                        <ul className="mt-1 space-y-1 text-slate-200">
+                          {propLinks.map((l) => (
+                            <li key={l.id}>
+                              {l.relatedItemCode} · {l.relatedItemName}
+                            </li>
+                          ))}
+                        </ul>
+                      )
+                    ) : item.linkedEnvironments.length === 0 ? (
+                      <p className="mt-1 text-slate-500">Sin escenarios enlazados.</p>
+                    ) : (
+                      <ul className="mt-1 space-y-1 text-slate-200">
+                        {item.linkedEnvironments.map((env) => (
+                          <li key={env.linkId}>
+                            {env.code} · {env.name}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
 
             {selectedVersion.activeApproval ? (
@@ -299,7 +693,7 @@ export function SceneryDetailWorkspace({
             ) : selectedVersion.approvalGate === "awaiting_approval" ? (
               <form
                 action={decisionAction}
-                className="space-y-2 border-t border-white/10 pt-3"
+                className="space-y-3 border-t border-white/10 pt-3"
               >
                 <input type="hidden" name="sceneryItemId" value={item.id} />
                 <input type="hidden" name="sceneryCode" value={item.code} />
@@ -324,15 +718,38 @@ export function SceneryDetailWorkspace({
                   placeholder="Observaciones editoriales (obligatorio al rechazar)…"
                   className="w-full rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-100"
                 />
-                <div className="flex items-center gap-2">
+                <label className="flex items-start gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={reviewConfirmedForSelected}
+                    disabled={!reviewReadiness?.hasCompleteMetadataRecord}
+                    onChange={(e) =>
+                      setConfirmedVersionId(e.target.checked ? selectedVersion.id : "")
+                    }
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-white/25 bg-[#0b1220] accent-amber-300"
+                  />
+                  <span>
+                    Confirmo que inspeccioné el expediente de{" "}
+                    <strong>v{selectedVersion.versionNumber}</strong> (hash{" "}
+                    <code className="text-slate-100">
+                      {selectedVersion.specSha256.slice(0, 12)}…
+                    </code>
+                    ), sus referencias registradas, especificaciones y relaciones.
+                  </span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="submit"
                     name="decision"
                     value="approved"
-                    disabled={decisionPending}
-                    className="rounded-lg bg-amber-300 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-200 disabled:opacity-60"
+                    disabled={
+                      decisionPending ||
+                      !reviewReadiness?.hasCompleteMetadataRecord ||
+                      !reviewConfirmedForSelected
+                    }
+                    className="rounded-lg bg-amber-300 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Aprobar versión exacta
+                    Aprobar versión exacta v{selectedVersion.versionNumber}
                   </button>
                   <button
                     type="submit"
@@ -341,7 +758,7 @@ export function SceneryDetailWorkspace({
                     disabled={decisionPending}
                     className="rounded-lg border border-rose-400/35 px-3.5 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/15 disabled:opacity-60"
                   >
-                    Rechazar
+                    Rechazar v{selectedVersion.versionNumber}
                   </button>
                 </div>
               </form>
@@ -502,24 +919,99 @@ export function SceneryDetailWorkspace({
           </label>
 
           <label className="space-y-1 text-xs text-slate-300">
-            <span>Iluminación y atmósfera</span>
+            <span>Iluminación</span>
             <input
               type="text"
               name="lighting"
-              placeholder="Estudio nocturno, clave cálida 3200K, fondo azul profundo"
+              placeholder="Estudio nocturno, clave cálida 3200K"
               className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
             />
           </label>
 
           <label className="space-y-1 text-xs text-slate-300">
-            <span>Encuadre / escala / materiales</span>
+            <span>Paleta de color</span>
             <input
               type="text"
-              name="cameraFraming"
-              placeholder="Plano medio 16:9, escritorio madera mate y cristal"
+              name="palette"
+              placeholder="Azul marino profundo, ámbar editorial y grafito"
               className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
             />
           </label>
+
+          <label className="space-y-1 text-xs text-slate-300">
+            <span>Atmósfera</span>
+            <input
+              type="text"
+              name="atmosphere"
+              placeholder="Informativo nocturno sobrio con profundidad suave"
+              className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
+            />
+          </label>
+
+          <label className="space-y-1 text-xs text-slate-300">
+            <span>Encuadre / cámara</span>
+            <input
+              type="text"
+              name="cameraFraming"
+              placeholder="Plano medio 16:9, cámara frontal a 1.6m"
+              className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
+            />
+          </label>
+
+          <label className="space-y-1 text-xs text-slate-300">
+            <span>Dimensiones / escala (metadato textual)</span>
+            <input
+              type="text"
+              name="dimensionsOrScale"
+              placeholder="Escritorio 2.4m x 0.9m, escala 1:1"
+              className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
+            />
+          </label>
+
+          <label className="space-y-1 text-xs text-slate-300">
+            <span>Materiales y texturas (metadato textual)</span>
+            <input
+              type="text"
+              name="materials"
+              placeholder="Madera nogal mate, cristal templado, aluminio cepillado"
+              className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
+            />
+          </label>
+
+          <fieldset className="space-y-2 rounded-xl border border-white/10 bg-[#0b1220]/70 p-3.5 text-xs text-slate-300 md:col-span-2">
+            <legend className="px-1 font-medium text-slate-200">
+              Referencias adicionales compatibles (opcional, máx. 10)
+            </legend>
+            {additionalCompatibleAssets.length === 0 ? (
+              <p className="text-[11px] text-slate-400">
+                No hay otros activos visuales/3D compatibles registrados todavía.
+              </p>
+            ) : (
+              <div className="grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-2">
+                {additionalCompatibleAssets.map((a) => (
+                  <label
+                    key={a.id}
+                    className="flex items-start gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1.5 text-[11px] text-slate-200"
+                  >
+                    <input
+                      type="checkbox"
+                      name="additionalRefAssetIds"
+                      value={a.id}
+                      className="mt-0.5 h-3.5 w-3.5 rounded border-white/25 bg-[#0b1220] accent-amber-300"
+                    />
+                    <span className="break-all">
+                      {a.storageKey} ({a.assetClass} · {a.mimeType})
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-slate-400">
+              Limitación actual de la interfaz: las vistas múltiples (frontal/lateral/panorámica) y
+              mapas de textura/material aún no cuentan con ranuras tipadas ni visor 3D; se registran
+              como referencias adicionales y metadatos textuales hasta aprobar el ADR de Object Storage.
+            </p>
+          </fieldset>
 
           <label className="space-y-1 text-xs text-slate-300 md:col-span-2">
             <span>Motivo del cambio (change_reason)</span>
@@ -803,6 +1295,30 @@ export function SceneryDetailWorkspace({
               className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
             />
           </label>
+
+          <fieldset className="space-y-2 rounded-xl border border-white/10 bg-[#0b1220]/70 p-3.5 text-xs text-slate-300 md:col-span-2">
+            <legend className="px-1 font-medium text-slate-200">
+              Secciones editoriales en metadatos (section_keys)
+            </legend>
+            <input type="hidden" name="sectionKeysSubmitted" value="1" />
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {SCENERY_CANONICAL_SECTIONS.map((sec) => (
+                <label
+                  key={sec.key}
+                  className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1.5 text-[11px] text-slate-200"
+                >
+                  <input
+                    type="checkbox"
+                    name="sectionKeys"
+                    value={sec.key}
+                    defaultChecked={item.sectionKeys.includes(sec.key)}
+                    className="h-3.5 w-3.5 rounded border-white/25 bg-[#0b1220] accent-amber-300"
+                  />
+                  <span>{sec.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
           <label className="space-y-1 text-xs text-slate-300">
             <span>Cambio de estado administrativo</span>

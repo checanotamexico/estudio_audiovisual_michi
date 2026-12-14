@@ -8,6 +8,7 @@ import {
   isCategoryValidForKind,
   isSceneryVersionEligibleForActivation,
   resolveSceneryDisplayStatus,
+  validateSceneryAssetOwnership,
   validateSceneryLinkRule,
   validateSceneryMediaReference,
 } from "@/lib/scenery/rules";
@@ -414,6 +415,37 @@ export async function getSceneryStudioSnapshot(
   );
   const assetsById = new Map(availableMediaAssets.map((a) => [a.id, a]));
 
+  // Garantizar resolución de activos referenciados por versiones históricas aunque excedan el límite de 200 recientes (AUD-03).
+  const referencedIds = new Set<string>();
+  for (const v of versionRows) {
+    referencedIds.add(v.visual_ref_asset_id);
+    if (v.model_3d_asset_id) referencedIds.add(v.model_3d_asset_id);
+    for (const extraId of v.additional_ref_asset_ids ?? []) {
+      referencedIds.add(extraId);
+    }
+  }
+  const missingReferencedIds = Array.from(referencedIds).filter(
+    (id) => !assetsById.has(id),
+  );
+  if (missingReferencedIds.length > 0) {
+    const extraAssetsRes = await client
+      .from("media_assets")
+      .select(
+        "id, asset_class, is_original, parent_asset_id, character_id, section_key, manual_tags, is_reusable, storage_provider, storage_bucket, storage_key, mime_type, byte_size, duration_ms, technical_metadata, sha256, retention_class, expires_at, created_by, created_at, updated_at",
+      )
+      .in("id", missingReferencedIds);
+    if (!extraAssetsRes.error && extraAssetsRes.data) {
+      const mappedExtra = await mapSceneryMediaRows(
+        extraAssetsRes.data as DbMediaAssetRow[],
+        adapter,
+        options?.includeSignedUrls ?? true,
+      );
+      for (const asset of mappedExtra) {
+        assetsById.set(asset.id, asset);
+      }
+    }
+  }
+
   const mappedApprovals: SceneryApprovalRecord[] = approvalRows
     .filter((row) => row.scenery_version_id !== null)
     .map((row) => ({
@@ -794,10 +826,18 @@ export async function updateSceneryItemMetadata(
     category: parsed.data.category,
     name: parsed.data.name,
     description: parsed.data.description,
-    region_tags: parsed.data.regionTags,
-    section_keys: parsed.data.sectionKeys,
-    manual_tags: parsed.data.manualTags,
   };
+
+  // AUD-02: conservar valores actuales en BD cuando los arreglos opcionales no se envían.
+  if (parsed.data.regionTags !== undefined) {
+    updatePayload.region_tags = parsed.data.regionTags;
+  }
+  if (parsed.data.sectionKeys !== undefined) {
+    updatePayload.section_keys = parsed.data.sectionKeys;
+  }
+  if (parsed.data.manualTags !== undefined) {
+    updatePayload.manual_tags = parsed.data.manualTags;
+  }
 
   if (parsed.data.lifecycleStatus) {
     updatePayload.lifecycle_status = nextStatus;
@@ -1074,7 +1114,7 @@ export async function createSceneryVersion(
       .limit(1),
     client
       .from("media_assets")
-      .select("id, asset_class, mime_type")
+      .select("id, asset_class, mime_type, character_id, is_reusable, technical_metadata")
       .in("id", allAssetIds),
   ]);
 
@@ -1099,7 +1139,7 @@ export async function createSceneryVersion(
 
   const assetList = (referencedAssetsRes.data ?? []) as Pick<
     DbMediaAssetRow,
-    "id" | "asset_class" | "mime_type"
+    "id" | "asset_class" | "mime_type" | "character_id" | "is_reusable" | "technical_metadata"
   >[];
   const assetMap = new Map(assetList.map((a) => [a.id, a]));
 
@@ -1123,6 +1163,22 @@ export async function createSceneryVersion(
       statusCode: 422,
       code: "INVALID_VISUAL_REFERENCE",
       message: visualCheck.reason,
+    };
+  }
+  const visualOwnership = validateSceneryAssetOwnership({
+    sceneryItemId: input.sceneryItemId,
+    assetId: visualAsset.id,
+    role: "visual",
+    characterId: visualAsset.character_id ?? null,
+    isReusable: visualAsset.is_reusable ?? true,
+    technicalMetadata: visualAsset.technical_metadata ?? null,
+  });
+  if (!visualOwnership.valid) {
+    return {
+      ok: false,
+      statusCode: 422,
+      code: "INVALID_VISUAL_REFERENCE",
+      message: visualOwnership.reason,
     };
   }
 
@@ -1149,6 +1205,22 @@ export async function createSceneryVersion(
         message: modelCheck.reason,
       };
     }
+    const modelOwnership = validateSceneryAssetOwnership({
+      sceneryItemId: input.sceneryItemId,
+      assetId: modelAsset.id,
+      role: "model3d",
+      characterId: modelAsset.character_id ?? null,
+      isReusable: modelAsset.is_reusable ?? true,
+      technicalMetadata: modelAsset.technical_metadata ?? null,
+    });
+    if (!modelOwnership.valid) {
+      return {
+        ok: false,
+        statusCode: 422,
+        code: "INVALID_3D_REFERENCE",
+        message: modelOwnership.reason,
+      };
+    }
   }
 
   for (const extraId of uniqueAdditionalIds) {
@@ -1161,6 +1233,35 @@ export async function createSceneryVersion(
         message: `La referencia adicional ${extraId} no existe en media_assets.`,
       };
     }
+    const extraCheck = validateSceneryMediaReference({
+      role: "additional",
+      assetClass: extraAsset.asset_class,
+      mimeType: extraAsset.mime_type,
+    });
+    if (!extraCheck.valid) {
+      return {
+        ok: false,
+        statusCode: 422,
+        code: "INVALID_ADDITIONAL_REFERENCE",
+        message: extraCheck.reason,
+      };
+    }
+    const extraOwnership = validateSceneryAssetOwnership({
+      sceneryItemId: input.sceneryItemId,
+      assetId: extraAsset.id,
+      role: "additional",
+      characterId: extraAsset.character_id ?? null,
+      isReusable: extraAsset.is_reusable ?? true,
+      technicalMetadata: extraAsset.technical_metadata ?? null,
+    });
+    if (!extraOwnership.valid) {
+      return {
+        ok: false,
+        statusCode: 422,
+        code: "INVALID_ADDITIONAL_REFERENCE",
+        message: extraOwnership.reason,
+      };
+    }
   }
 
   const latestList = (existingVersionsRes.data ?? []) as Array<{
@@ -1169,6 +1270,35 @@ export async function createSceneryVersion(
   }>;
   const latest = latestList[0] ?? null;
   const nextVersionNumber = latest ? latest.version_number + 1 : 1;
+
+  if (input.parentVersionId) {
+    const parentRes = await client
+      .from("studio_scenery_versions")
+      .select("id, scenery_item_id, version_number")
+      .eq("id", input.parentVersionId)
+      .maybeSingle();
+    if (parentRes.error) {
+      return { ok: false, ...mapStudioDbError(parentRes.error) };
+    }
+    const parentRow = parentRes.data as {
+      id: string;
+      scenery_item_id: string;
+      version_number: number;
+    } | null;
+    if (
+      !parentRow ||
+      parentRow.scenery_item_id !== input.sceneryItemId ||
+      parentRow.version_number >= nextVersionNumber
+    ) {
+      return {
+        ok: false,
+        statusCode: 422,
+        code: "INVALID_PARENT_VERSION",
+        message: "parentVersionId no existe o no pertenece al escenario/utilería indicado.",
+      };
+    }
+  }
+
   const parentVersionId = input.parentVersionId ?? latest?.id ?? null;
 
   const specPayload = buildSceneryVersionSpecPayload({

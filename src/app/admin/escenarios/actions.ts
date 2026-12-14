@@ -127,6 +127,13 @@ function toActionError(result: {
   };
 }
 
+function extractSectionKeysFromFormData(formData: FormData): string[] {
+  const entries = formData
+    .getAll("sectionKeys")
+    .flatMap((entry) => parseCommaSeparatedTags(String(entry ?? "")));
+  return Array.from(new Set(entries));
+}
+
 export async function createSceneryItemAction(
   _previousState: SceneryActionState,
   formData: FormData,
@@ -141,7 +148,7 @@ export async function createSceneryItemAction(
     name: String(formData.get("name") ?? ""),
     description: String(formData.get("description") ?? ""),
     regionTags: parseCommaSeparatedTags(String(formData.get("regionTags") ?? "")),
-    sectionKeys: parseCommaSeparatedTags(String(formData.get("sectionKeys") ?? "")),
+    sectionKeys: extractSectionKeysFromFormData(formData),
     manualTags: parseCommaSeparatedTags(String(formData.get("manualTags") ?? "")),
   });
 
@@ -172,14 +179,27 @@ export async function updateSceneryItemMetadataAction(
       ? rawLifecycle
       : undefined;
 
+  // AUD-02: no leer campos ausentes como [] ni sobrescribir section_keys/region_tags/manual_tags si no fueron enviados.
+  const regionTags = formData.has("regionTags")
+    ? parseCommaSeparatedTags(String(formData.get("regionTags") ?? ""))
+    : undefined;
+  const manualTags = formData.has("manualTags")
+    ? parseCommaSeparatedTags(String(formData.get("manualTags") ?? ""))
+    : undefined;
+  const hasExplicitSectionsControl =
+    formData.get("sectionKeysSubmitted") === "1" || formData.has("sectionKeys");
+  const sectionKeys = hasExplicitSectionsControl
+    ? extractSectionKeysFromFormData(formData)
+    : undefined;
+
   const result = await updateSceneryItemMetadata(ctx.supabase, ctx.actor, itemId, {
     category: String(formData.get("category") ?? "") as SceneryCategory,
     name: String(formData.get("name") ?? ""),
     description: String(formData.get("description") ?? ""),
     lifecycleStatus,
-    regionTags: parseCommaSeparatedTags(String(formData.get("regionTags") ?? "")),
-    sectionKeys: parseCommaSeparatedTags(String(formData.get("sectionKeys") ?? "")),
-    manualTags: parseCommaSeparatedTags(String(formData.get("manualTags") ?? "")),
+    regionTags,
+    sectionKeys,
+    manualTags,
   });
 
   if (!result.ok) return toActionError(result);
@@ -266,6 +286,14 @@ export async function createSceneryVersionAction(
   const code = String(formData.get("sceneryCode") ?? "").trim();
   const model3dRaw = String(formData.get("model3dAssetId") ?? "").trim();
   const parentVerRaw = String(formData.get("parentVersionId") ?? "").trim();
+  const additionalRefAssetIds = Array.from(
+    new Set(
+      formData
+        .getAll("additionalRefAssetIds")
+        .map((v) => String(v ?? "").trim())
+        .filter((v) => v.length > 0),
+    ),
+  );
 
   const result = await createSceneryVersion(ctx.supabase, ctx.actor, {
     sceneryItemId: String(formData.get("sceneryItemId") ?? ""),
@@ -285,7 +313,7 @@ export async function createSceneryVersionAction(
     },
     visualRefAssetId: String(formData.get("visualRefAssetId") ?? ""),
     model3dAssetId: model3dRaw || null,
-    additionalRefAssetIds: [],
+    additionalRefAssetIds,
     changeReason: String(formData.get("changeReason") ?? ""),
   });
 

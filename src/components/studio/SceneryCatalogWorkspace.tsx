@@ -248,7 +248,7 @@ export function SceneryCatalogWorkspace({
           </label>
 
           <label className="space-y-1 text-xs text-slate-300">
-            <span>Secciones y etiquetas (separadas por coma)</span>
+            <span>Etiquetas manuales (separadas por coma)</span>
             <input
               type="text"
               name="manualTags"
@@ -256,6 +256,28 @@ export function SceneryCatalogWorkspace({
               className="w-full rounded-xl border border-white/15 bg-[#0b1220] px-3 py-2 text-xs text-slate-100"
             />
           </label>
+
+          <fieldset className="space-y-2 rounded-xl border border-white/10 bg-[#0b1220]/70 p-3.5 text-xs text-slate-300 md:col-span-2">
+            <legend className="px-1 font-medium text-slate-200">
+              Secciones editoriales del noticiero (opcional, catálogo canónico)
+            </legend>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {SCENERY_CANONICAL_SECTIONS.map((sec) => (
+                <label
+                  key={sec.key}
+                  className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1.5 text-[11px] text-slate-200"
+                >
+                  <input
+                    type="checkbox"
+                    name="sectionKeys"
+                    value={sec.key}
+                    className="h-3.5 w-3.5 rounded border-white/25 bg-[#0b1220] accent-teal-300"
+                  />
+                  <span>{sec.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
           <div className="md:col-span-2">
             <button

@@ -8,12 +8,28 @@ import {
   isCategoryValidForKind,
 } from "@/lib/scenery/rules";
 import {
+  SCENERY_CANONICAL_SECTIONS,
   SCENERY_CATEGORIES,
   SCENERY_DISPLAY_STATUSES,
   SCENERY_ITEM_KINDS,
   SCENERY_LIFECYCLE_STATUSES,
   SCENERY_LINK_TYPES,
 } from "@/lib/scenery/types";
+
+const CANONICAL_SECTION_KEY_SET = new Set<string>(
+  SCENERY_CANONICAL_SECTIONS.map((sec) => sec.key),
+);
+
+const sectionKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .refine((val) => CANONICAL_SECTION_KEY_SET.has(val), {
+    message: "Clave de sección editorial no reconocida en el catálogo canónico.",
+  });
+
+const dedupeStrings = (values: string[]): string[] => Array.from(new Set(values));
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,9 +71,21 @@ export const createSceneryItemSchema = z
       .trim()
       .min(8, "Describe el escenario o elemento de utilería (mínimo 8 caracteres).")
       .max(1000),
-    regionTags: z.array(z.string().trim().min(1).max(40)).max(16).default([]),
-    sectionKeys: z.array(z.string().trim().min(1).max(60)).max(12).default([]),
-    manualTags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+    regionTags: z
+      .array(z.string().trim().min(1).max(40))
+      .max(16)
+      .default([])
+      .transform(dedupeStrings),
+    sectionKeys: z
+      .array(sectionKeySchema)
+      .max(12)
+      .default([])
+      .transform(dedupeStrings),
+    manualTags: z
+      .array(z.string().trim().min(1).max(40))
+      .max(20)
+      .default([])
+      .transform(dedupeStrings),
   })
   .superRefine((data, ctx) => {
     if (!isCategoryValidForKind(data.itemKind, data.category)) {
@@ -84,9 +112,21 @@ export const updateSceneryItemMetadataSchema = z.object({
     .min(8, "Describe el escenario o elemento de utilería (mínimo 8 caracteres).")
     .max(1000),
   lifecycleStatus: z.enum(["draft", "archived"]).optional(),
-  regionTags: z.array(z.string().trim().min(1).max(40)).max(16).default([]),
-  sectionKeys: z.array(z.string().trim().min(1).max(60)).max(12).default([]),
-  manualTags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  regionTags: z
+    .array(z.string().trim().min(1).max(40))
+    .max(16)
+    .optional()
+    .transform((v) => (v === undefined ? undefined : dedupeStrings(v))),
+  sectionKeys: z
+    .array(sectionKeySchema)
+    .max(12)
+    .optional()
+    .transform((v) => (v === undefined ? undefined : dedupeStrings(v))),
+  manualTags: z
+    .array(z.string().trim().min(1).max(40))
+    .max(20)
+    .optional()
+    .transform((v) => (v === undefined ? undefined : dedupeStrings(v))),
 });
 
 export type UpdateSceneryItemMetadataInput = z.input<

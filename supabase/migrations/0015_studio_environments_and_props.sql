@@ -312,9 +312,15 @@ CREATE TRIGGER trg_studio_scenery_versions_approval_guard
   FOR EACH ROW
   EXECUTE FUNCTION public.guard_studio_scenery_versions_approval_columns();
 
+-- Protocolo determinista de adquisición de locks para US-018 (AUD-01 / AUD-06, sin deadlocks bajo READ COMMITTED):
+--   Nivel 1: public.studio_scenery_items (FOR UPDATE en activación/revocación; FOR SHARE en record_editorial_decision)
+--   Nivel 2: public.studio_scenery_versions (FOR SHARE en guard_studio_scenery_items_governance; FOR UPDATE en decisión/revocación)
+--   Nivel 3: public.editorial_approvals (FOR UPDATE en revoke_editorial_approval)
+-- SECURITY DEFINER permite adquirir FOR SHARE sobre studio_scenery_versions sin otorgar UPDATE directo a authenticated.
 CREATE OR REPLACE FUNCTION public.guard_studio_scenery_items_governance()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
@@ -333,10 +339,18 @@ BEGIN
   END IF;
 
   IF NEW.active_version_id IS NOT NULL THEN
+    IF NOT public.is_active_admin() THEN
+      RAISE EXCEPTION 'Solo un administrador humano autenticado activo puede activar versiones de studio_scenery_items.'
+        USING ERRCODE = '42501';
+    END IF;
+
+    -- El UPDATE sobre studio_scenery_items ya sostiene lock Nivel 1 (FOR UPDATE) en la fila padre.
+    -- Adquirimos lock Nivel 2 (FOR SHARE) sobre studio_scenery_versions para serializar contra revocación/decisión.
     SELECT scenery_item_id, approval_gate, approval_id
       INTO v_ver_item_id, v_ver_gate, v_ver_approval_id
     FROM public.studio_scenery_versions
-    WHERE id = NEW.active_version_id;
+    WHERE id = NEW.active_version_id
+    FOR SHARE;
 
     IF v_ver_item_id IS DISTINCT FROM NEW.id THEN
       RAISE EXCEPTION 'active_version_id debe pertenecer al mismo escenario o elemento de utilería.'
@@ -407,6 +421,7 @@ DECLARE
   v_admin_id uuid;
   v_expected_ver int;
   v_expected_sha text;
+  v_scenery_gate text;
   v_edition public.editions%ROWTYPE;
   v_pkg public.approval_packages%ROWTYPE;
   v_revoked_row public.editorial_approvals%ROWTYPE;
@@ -441,11 +456,42 @@ BEGIN
       RAISE EXCEPTION 'Versión o spec_sha256 no coincide con character_versions.' USING ERRCODE = '23514';
     END IF;
   ELSIF NEW.approval_scope = 'scenery_version' THEN
-    SELECT version_number, spec_sha256 INTO v_expected_ver, v_expected_sha
-    FROM public.studio_scenery_versions WHERE id = NEW.scenery_version_id;
+    IF NEW.decision NOT IN ('approved', 'rejected', 'revoked') THEN
+      RAISE EXCEPTION 'El ámbito scenery_version solo admite decisiones approved, rejected o revoked.'
+        USING ERRCODE = '22023';
+    END IF;
+
+    SELECT version_number, spec_sha256, approval_gate
+      INTO v_expected_ver, v_expected_sha, v_scenery_gate
+    FROM public.studio_scenery_versions
+    WHERE id = NEW.scenery_version_id;
+
     IF NEW.target_version_number IS DISTINCT FROM v_expected_ver
        OR NEW.target_sha256 IS DISTINCT FROM v_expected_sha THEN
       RAISE EXCEPTION 'Versión o spec_sha256 no coincide con studio_scenery_versions.' USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.decision IN ('approved', 'rejected') THEN
+      IF v_scenery_gate = 'rejected' THEN
+        RAISE EXCEPTION 'Una versión rechazada de escenario/utilería no puede recibir nuevas decisiones; crea una nueva versión.'
+          USING ERRCODE = '23514';
+      END IF;
+
+      IF EXISTS (
+        SELECT 1
+        FROM public.editorial_approvals a
+        WHERE a.scenery_version_id = NEW.scenery_version_id
+          AND a.approval_scope = 'scenery_version'
+          AND public.is_editorial_approval_active(a.id)
+      ) THEN
+        IF NEW.decision = 'approved' THEN
+          RAISE EXCEPTION 'La versión de escenario/utilería ya cuenta con una aprobación editorial vigente.'
+            USING ERRCODE = '23505';
+        ELSE
+          RAISE EXCEPTION 'No se puede rechazar una versión de escenario/utilería con aprobación vigente; revoca primero la aprobación actual.'
+            USING ERRCODE = '23514';
+        END IF;
+      END IF;
     END IF;
   ELSIF NEW.approval_scope = 'script_version' THEN
     SELECT version_number, content_sha256 INTO v_expected_ver, v_expected_sha
@@ -572,6 +618,9 @@ DECLARE
   v_item record;
   v_edition_id uuid;
   v_deliverable_kind text;
+  v_scenery_item_id uuid;
+  v_scenery_gate text;
+  v_scenery_approval_id uuid;
 BEGIN
   v_admin_id := public.current_admin_profile_id();
   IF v_admin_id IS NULL THEN
@@ -582,6 +631,57 @@ BEGIN
   IF p_decision NOT IN ('approved', 'rejected', 'exception_approved') THEN
     RAISE EXCEPTION 'Usa revoke_editorial_approval para revocaciones; decisión inválida: %.', p_decision
       USING ERRCODE = '22023';
+  END IF;
+
+  -- Serialización transaccional AUD-06 bajo READ COMMITTED siguiendo orden Top-Down:
+  -- Nivel 1: studio_scenery_items (FOR SHARE) -> Nivel 2: studio_scenery_versions (FOR UPDATE).
+  IF p_approval_scope = 'scenery_version' THEN
+    IF p_decision NOT IN ('approved', 'rejected') THEN
+      RAISE EXCEPTION 'El ámbito scenery_version solo admite decisiones approved o rejected.'
+        USING ERRCODE = '22023';
+    END IF;
+
+    SELECT scenery_item_id INTO v_scenery_item_id
+    FROM public.studio_scenery_versions
+    WHERE id = p_target_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Versión de escenario/utilería no encontrada: %.', p_target_id
+        USING ERRCODE = '23503';
+    END IF;
+
+    PERFORM 1
+    FROM public.studio_scenery_items
+    WHERE id = v_scenery_item_id
+    FOR SHARE;
+
+    SELECT approval_gate, approval_id
+      INTO v_scenery_gate, v_scenery_approval_id
+    FROM public.studio_scenery_versions
+    WHERE id = p_target_id
+    FOR UPDATE;
+
+    IF v_scenery_gate = 'rejected' THEN
+      RAISE EXCEPTION 'Una versión rechazada de escenario/utilería no puede reactivarse; crea una nueva versión.'
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF (v_scenery_gate = 'approved' AND v_scenery_approval_id IS NOT NULL AND public.is_editorial_approval_active(v_scenery_approval_id))
+       OR EXISTS (
+         SELECT 1
+         FROM public.editorial_approvals a
+         WHERE a.scenery_version_id = p_target_id
+           AND a.approval_scope = 'scenery_version'
+           AND public.is_editorial_approval_active(a.id)
+       ) THEN
+      IF p_decision = 'approved' THEN
+        RAISE EXCEPTION 'La versión de escenario/utilería ya cuenta con una aprobación editorial vigente.'
+          USING ERRCODE = '23505';
+      ELSE
+        RAISE EXCEPTION 'No se puede rechazar una versión de escenario/utilería con aprobación vigente; revoca primero la aprobación actual.'
+          USING ERRCODE = '23514';
+      END IF;
+    END IF;
   END IF;
 
   INSERT INTO public.editorial_approvals (
@@ -758,6 +858,9 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_admin_id uuid;
+  v_orig_scope text;
+  v_orig_scenery_version_id uuid;
+  v_scenery_item_id uuid;
   v_orig public.editorial_approvals%ROWTYPE;
   v_revoked public.editorial_approvals%ROWTYPE;
   v_pub public.publications%ROWTYPE;
@@ -774,6 +877,36 @@ BEGIN
     RAISE EXCEPTION 'La revocación exige un motivo (rationale) no vacío.' USING ERRCODE = '22023';
   END IF;
 
+  -- Lectura de columnas inmutables para adquirir locks en orden Top-Down antes de bloquear editorial_approvals (AUD-01).
+  SELECT approval_scope, scenery_version_id
+    INTO v_orig_scope, v_orig_scenery_version_id
+  FROM public.editorial_approvals
+  WHERE id = p_approval_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Aprobación no encontrada: %.', p_approval_id USING ERRCODE = '23503';
+  END IF;
+
+  IF v_orig_scope = 'scenery_version' AND v_orig_scenery_version_id IS NOT NULL THEN
+    SELECT scenery_item_id INTO v_scenery_item_id
+    FROM public.studio_scenery_versions
+    WHERE id = v_orig_scenery_version_id;
+
+    -- Nivel 1: fila padre studio_scenery_items (FOR UPDATE) serializa estrictamente contra activación concurrente.
+    IF v_scenery_item_id IS NOT NULL THEN
+      PERFORM 1
+      FROM public.studio_scenery_items
+      WHERE id = v_scenery_item_id
+      FOR UPDATE;
+    END IF;
+
+    -- Nivel 2: versión studio_scenery_versions (FOR UPDATE) serializa contra decisiones/lecturas concurrentes.
+    PERFORM 1
+    FROM public.studio_scenery_versions
+    WHERE id = v_orig_scenery_version_id
+    FOR UPDATE;
+  END IF;
+
+  -- Nivel 3: aprobación original en editorial_approvals (FOR UPDATE).
   SELECT * INTO v_orig FROM public.editorial_approvals WHERE id = p_approval_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Aprobación no encontrada: %.', p_approval_id USING ERRCODE = '23503';
@@ -870,7 +1003,8 @@ BEGIN
     UPDATE public.studio_scenery_items
     SET active_version_id = NULL,
         lifecycle_status = CASE WHEN lifecycle_status = 'active' THEN 'draft' ELSE lifecycle_status END
-    WHERE active_version_id = v_orig.scenery_version_id;
+    WHERE id = v_scenery_item_id
+      AND active_version_id = v_orig.scenery_version_id;
   ELSIF v_orig.approval_scope = 'news_selection' THEN
     UPDATE public.news_items
     SET selection_gate = 'awaiting_approval', selection_approval_id = NULL

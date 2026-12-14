@@ -36,6 +36,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import {
   createSceneryItemAction,
   recordSceneryDecisionAction,
+  updateSceneryItemMetadataAction,
 } from "@/app/admin/escenarios/actions";
 import {
   GET as getSceneryRoute,
@@ -57,7 +58,9 @@ import type { AuthenticatedAdminSession } from "@/lib/auth/resolver";
 import type { EditorialActor } from "@/lib/editorial/types";
 import {
   buildSceneryVersionSpecPayload,
+  evaluateSceneryVersionReviewReadiness,
   isCategoryValidForKind,
+  validateSceneryAssetOwnership,
   validateSceneryLinkRule,
   validateSceneryMediaReference,
 } from "@/lib/scenery/rules";
@@ -383,6 +386,32 @@ function createMockSceneryClient(db: InMemorySceneryDb): ScenerySupabaseClient {
           return Promise.resolve({
             data: null,
             error: { code: "23514", message: "Versión o spec_sha256 no coincide." },
+          });
+        }
+        if (version.approval_gate === "rejected") {
+          return Promise.resolve({
+            data: null,
+            error: { code: "23514", message: "Una versión rechazada no puede recibir nuevas decisiones." },
+          });
+        }
+        const hasActiveApproval = db.editorial_approvals.some(
+          (a) =>
+            a.scenery_version_id === targetId &&
+            a.decision === "approved" &&
+            !db.editorial_approvals.some(
+              (r) => r.decision === "revoked" && r.revokes_approval_id === a.id,
+            ),
+        );
+        if (hasActiveApproval) {
+          return Promise.resolve({
+            data: null,
+            error: {
+              code: decision === "approved" ? "23505" : "23514",
+              message:
+                decision === "approved"
+                  ? "La versión de escenario/utilería ya cuenta con una aprobación vigente."
+                  : "No se puede rechazar una versión con aprobación vigente; revoca primero.",
+            },
           });
         }
 
@@ -1002,6 +1031,344 @@ describe("US-018 — Escenarios, entornos y utilería audiovisual", () => {
       { params: Promise.resolve({ code: "ENV-API-01" }) },
     );
     expect(goodRev.status).toBe(201);
+  });
+
+  it("AUD-02: preserva section_keys al guardar etiquetas/metadatos sin el campo y valida edición explícita", async () => {
+    const createFd = new FormData();
+    createFd.set("code", "ENV-SEC-01");
+    createFd.set("itemKind", "environment");
+    createFd.set("category", "tv_set");
+    createFd.set("name", "Set con Secciones");
+    createFd.set("description", "Escenario principal asociado a conducción central y deportes.");
+    createFd.set("regionTags", "cdmx, estudio");
+    createFd.set("manualTags", "principal");
+    createFd.append("sectionKeys", "conduccion_central");
+    createFd.append("sectionKeys", "deportes");
+
+    const createdAction = await createSceneryItemAction(
+      INITIAL_SCENERY_ACTION_STATE,
+      createFd,
+    );
+    expect(createdAction.status).toBe("success");
+    const item = db.studio_scenery_items.find((i) => i.code === "ENV-SEC-01");
+    expect(item?.section_keys).toEqual(["conduccion_central", "deportes"]);
+    if (!item) return;
+
+    // 1) Guardar metadatos/etiquetas vía Server Action SIN enviar sectionKeys ni sectionKeysSubmitted -> NO debe limpiar section_keys
+    const partialFd = new FormData();
+    partialFd.set("sceneryItemId", item.id);
+    partialFd.set("sceneryCode", item.code);
+    partialFd.set("category", "tv_set");
+    partialFd.set("name", "Set con Secciones Actualizado");
+    partialFd.set("description", "Se editan solo nombre y etiquetas manuales sin tocar secciones.");
+    partialFd.set("manualTags", "principal, nocturno");
+
+    const partialRes = await updateSceneryItemMetadataAction(
+      INITIAL_SCENERY_ACTION_STATE,
+      partialFd,
+    );
+    expect(partialRes.status).toBe("success");
+    expect(item.section_keys).toEqual(["conduccion_central", "deportes"]);
+    expect(item.region_tags).toEqual(["cdmx", "estudio"]);
+    expect(item.manual_tags).toEqual(["principal", "nocturno"]);
+
+    // 2) PATCH HTTP omitiendo sectionKeys -> también preserva section_keys existentes
+    const patchRes = await patchSceneryDetailRoute(
+      new Request("http://localhost:3000/api/admin/scenery/ENV-SEC-01", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          category: "tv_set",
+          name: "Set vía PATCH sin sectionKeys",
+          description: "PATCH parcial conserva section_keys existentes en base de datos.",
+        }),
+      }),
+      { params: Promise.resolve({ code: "ENV-SEC-01" }) },
+    );
+    expect(patchRes.status).toBe(200);
+    expect(item.section_keys).toEqual(["conduccion_central", "deportes"]);
+
+    // 3) Edición explícita con sectionKeysSubmitted=1 actualiza section_keys y rechaza claves fuera del catálogo canónico
+    const badSecFd = new FormData();
+    badSecFd.set("sceneryItemId", item.id);
+    badSecFd.set("sceneryCode", item.code);
+    badSecFd.set("category", "tv_set");
+    badSecFd.set("name", "Set con sección inválida");
+    badSecFd.set("description", "Intento de guardar una sección editorial inexistente.");
+    badSecFd.set("sectionKeysSubmitted", "1");
+    badSecFd.append("sectionKeys", "seccion_inventada");
+
+    const badSecRes = await updateSceneryItemMetadataAction(
+      INITIAL_SCENERY_ACTION_STATE,
+      badSecFd,
+    );
+    expect(badSecRes.status).toBe("validation_error");
+    expect(item.section_keys).toEqual(["conduccion_central", "deportes"]);
+
+    const explicitFd = new FormData();
+    explicitFd.set("sceneryItemId", item.id);
+    explicitFd.set("sceneryCode", item.code);
+    explicitFd.set("category", "tv_set");
+    explicitFd.set("name", "Set con Secciones Editadas");
+    explicitFd.set("description", "Actualización explícita y validada de section_keys.");
+    explicitFd.set("sectionKeysSubmitted", "1");
+    explicitFd.append("sectionKeys", "analisis_politico");
+
+    const explicitRes = await updateSceneryItemMetadataAction(
+      INITIAL_SCENERY_ACTION_STATE,
+      explicitFd,
+    );
+    expect(explicitRes.status).toBe("success");
+    expect(item.section_keys).toEqual(["analisis_politico"]);
+  });
+
+  it("AUD-03 y AUD-05: valida existencia, clase, MIME y propiedad de referencias adicionales y evalúa disponibilidad antes de aprobar", async () => {
+    expect(
+      validateSceneryMediaReference({
+        role: "additional",
+        assetClass: "scene_background",
+        mimeType: "image/webp",
+      }).valid,
+    ).toBe(true);
+    expect(
+      validateSceneryMediaReference({
+        role: "additional",
+        assetClass: "voice_master_sample",
+        mimeType: "audio/wav",
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateSceneryAssetOwnership({
+        sceneryItemId: "10000000-0000-4000-8000-000000000001",
+        assetId: "a0000000-0000-4000-8000-000000000001",
+        role: "additional",
+        characterId: CAT01_ID,
+        isReusable: true,
+        technicalMetadata: {},
+      }).valid,
+    ).toBe(false);
+
+    const envA = await createSceneryItem(client, HUMAN_ACTOR, {
+      code: "ENV-AUD05-A",
+      itemKind: "environment",
+      category: "tv_set",
+      name: "Escenario A AUD-05",
+      description: "Escenario principal para probar validación de referencias adicionales.",
+    });
+    const envB = await createSceneryItem(client, HUMAN_ACTOR, {
+      code: "ENV-AUD05-B",
+      itemKind: "environment",
+      category: "exterior_scene",
+      name: "Escenario B AUD-05",
+      description: "Segundo escenario con activo privado no reutilizable.",
+    });
+    expect(envA.ok && envB.ok).toBe(true);
+    if (!envA.ok || !envB.ok) return;
+
+    const mainImg = await registerSceneryMediaAsset(
+      client,
+      HUMAN_ACTOR,
+      {
+        sceneryItemId: envA.data.id,
+        entityCode: envA.data.code,
+        itemKind: "environment",
+        assetClass: "scene_background",
+        fileName: "env-a-main.png",
+        mimeType: "image/png",
+        contentBase64: Buffer.from("env-a-main").toString("base64"),
+      },
+      { storageAdapter },
+    );
+    const extraGoodImg = await registerSceneryMediaAsset(
+      client,
+      HUMAN_ACTOR,
+      {
+        sceneryItemId: envA.data.id,
+        entityCode: envA.data.code,
+        itemKind: "environment",
+        assetClass: "original_source",
+        fileName: "env-a-lateral.webp",
+        mimeType: "image/webp",
+        contentBase64: Buffer.from("env-a-lateral").toString("base64"),
+      },
+      { storageAdapter },
+    );
+    const privateEnvBImg = await registerSceneryMediaAsset(
+      client,
+      HUMAN_ACTOR,
+      {
+        sceneryItemId: envB.data.id,
+        entityCode: envB.data.code,
+        itemKind: "environment",
+        assetClass: "scene_background",
+        isReusable: false,
+        fileName: "env-b-private.png",
+        mimeType: "image/png",
+        contentBase64: Buffer.from("env-b-private").toString("base64"),
+      },
+      { storageAdapter },
+    );
+    expect(mainImg.ok && extraGoodImg.ok && privateEnvBImg.ok).toBe(true);
+    if (!mainImg.ok || !extraGoodImg.ok || !privateEnvBImg.ok) return;
+
+    // Insertar activo de audio y activo de personaje en media_assets para casos negativos AUD-05
+    const audioAssetId = nextUuid("a");
+    db.media_assets.push({
+      id: audioAssetId,
+      asset_class: "voice_master_sample",
+      is_original: true,
+      parent_asset_id: null,
+      character_id: null,
+      section_key: null,
+      manual_tags: [],
+      is_reusable: true,
+      storage_provider: "local_deterministic",
+      storage_bucket: "studio-final-indefinite",
+      storage_key: "voices/test.wav",
+      mime_type: "audio/wav",
+      byte_size: 1200,
+      duration_ms: 1500,
+      technical_metadata: {},
+      sha256: "a".repeat(64),
+      retention_class: "final_indefinite",
+      expires_at: null,
+      created_by: ADMIN_PROFILE_ID,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    const charOwnedAssetId = nextUuid("a");
+    db.media_assets.push({
+      id: charOwnedAssetId,
+      asset_class: "original_source",
+      is_original: true,
+      parent_asset_id: null,
+      character_id: CAT01_ID,
+      section_key: null,
+      manual_tags: [],
+      is_reusable: true,
+      storage_provider: "local_deterministic",
+      storage_bucket: "studio-character-canonical",
+      storage_key: "characters/cat-01/ref.png",
+      mime_type: "image/png",
+      byte_size: 1024,
+      duration_ms: null,
+      technical_metadata: {},
+      sha256: "b".repeat(64),
+      retention_class: "character_canonical",
+      expires_at: null,
+      created_by: ADMIN_PROFILE_ID,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    // Negativo 1: audio incompatible en additionalRefAssetIds -> rechazado 422
+    const badAudio = await createSceneryVersion(client, HUMAN_ACTOR, {
+      sceneryItemId: envA.data.id,
+      visualRefAssetId: mainImg.data.id,
+      additionalRefAssetIds: [audioAssetId],
+      changeReason: "Intento con audio en referencia adicional",
+    });
+    expect(badAudio.ok).toBe(false);
+    if (!badAudio.ok) expect(badAudio.code).toBe("INVALID_ADDITIONAL_REFERENCE");
+
+    // Negativo 2: activo propiedad de un personaje (character_id != null) -> rechazado 422
+    const badCharOwned = await createSceneryVersion(client, HUMAN_ACTOR, {
+      sceneryItemId: envA.data.id,
+      visualRefAssetId: mainImg.data.id,
+      additionalRefAssetIds: [charOwnedAssetId],
+      changeReason: "Intento con activo de personaje CAT-01",
+    });
+    expect(badCharOwned.ok).toBe(false);
+    if (!badCharOwned.ok) expect(badCharOwned.code).toBe("INVALID_ADDITIONAL_REFERENCE");
+
+    // Negativo 3: activo exclusivo (is_reusable=false) de otro escenario ENV-B -> rechazado 422
+    const badOtherScenery = await createSceneryVersion(client, HUMAN_ACTOR, {
+      sceneryItemId: envA.data.id,
+      visualRefAssetId: mainImg.data.id,
+      additionalRefAssetIds: [privateEnvBImg.data.id],
+      changeReason: "Intento con activo exclusivo de otro escenario",
+    });
+    expect(badOtherScenery.ok).toBe(false);
+    if (!badOtherScenery.ok) expect(badOtherScenery.code).toBe("INVALID_ADDITIONAL_REFERENCE");
+
+    // Negativo 4: UUID forjado por cliente en parentVersionId -> rechazado 422
+    const badParent = await createSceneryVersion(client, HUMAN_ACTOR, {
+      sceneryItemId: envA.data.id,
+      parentVersionId: "20000000-0000-4000-8000-999999999999",
+      visualRefAssetId: mainImg.data.id,
+      changeReason: "Intento con parentVersionId forjado",
+    });
+    expect(badParent.ok).toBe(false);
+    if (!badParent.ok) expect(badParent.code).toBe("INVALID_PARENT_VERSION");
+
+    // Positivo: referencia adicional compatible del mismo escenario -> aceptada y verificada en snapshot + readiness AUD-03
+    const goodVer = await createSceneryVersion(client, HUMAN_ACTOR, {
+      sceneryItemId: envA.data.id,
+      visualStyleSpec: { lighting: "3200K", palette: "azul y ámbar" },
+      spatialAndPropsSpec: { cameraFraming: "16:9", dimensionsOrScale: "3m x 2m" },
+      technicalMetadata: { aspectRatio: "16:9" },
+      visualRefAssetId: mainImg.data.id,
+      additionalRefAssetIds: [extraGoodImg.data.id],
+      changeReason: "Versión con referencia adicional validada",
+    });
+    expect(goodVer.ok).toBe(true);
+    if (!goodVer.ok) return;
+
+    // AUD-06: aprobar una vez funciona; segunda aprobación duplicada falla (409)
+    const firstApp = await executeSceneryApprovalDecision(client, HUMAN_ACTOR, {
+      sceneryItemId: envA.data.id,
+      sceneryVersionId: goodVer.data.id,
+      decision: "approved",
+      expectedVersionNumber: 1,
+      expectedSpecSha256: goodVer.data.spec_sha256,
+      rationale: "Primera aprobación válida",
+    });
+    expect(firstApp.ok).toBe(true);
+
+    const dupApp = await executeSceneryApprovalDecision(client, HUMAN_ACTOR, {
+      sceneryItemId: envA.data.id,
+      sceneryVersionId: goodVer.data.id,
+      decision: "approved",
+      expectedVersionNumber: 1,
+      expectedSpecSha256: goodVer.data.spec_sha256,
+      rationale: "Segunda aprobación duplicada",
+    });
+    expect(dupApp.ok).toBe(false);
+    if (!dupApp.ok) expect(dupApp.statusCode).toBe(409);
+
+    // AUD-03: readiness detecta disponibilidad en memoria vs adaptador reiniciado y activos faltantes
+    const snapLive = await getSceneryStudioSnapshot(client, undefined, { storageAdapter });
+    const verLive = snapLive.items.find((i) => i.id === envA.data.id)?.versions[0];
+    expect(verLive).toBeDefined();
+    if (!verLive) return;
+
+    const liveReadiness = evaluateSceneryVersionReviewReadiness(verLive);
+    expect(liveReadiness.hasCompleteMetadataRecord).toBe(true);
+    expect(liveReadiness.hasLiveProductiveVisualPreview).toBe(false);
+    expect(liveReadiness.ephemeralMissingInMemoryIds).toEqual([]);
+
+    // Simular reinicio del proceso (adaptador local vacío) -> advierte binarios no disponibles en memoria
+    const restartedAdapter = new LocalDeterministicStorageAdapter();
+    const snapRestarted = await getSceneryStudioSnapshot(client, undefined, {
+      storageAdapter: restartedAdapter,
+    });
+    const verRestarted = snapRestarted.items.find((i) => i.id === envA.data.id)?.versions[0];
+    expect(verRestarted).toBeDefined();
+    if (!verRestarted) return;
+
+    const restartedReadiness = evaluateSceneryVersionReviewReadiness(verRestarted);
+    expect(restartedReadiness.hasCompleteMetadataRecord).toBe(true);
+    expect(restartedReadiness.ephemeralMissingInMemoryIds).toContain(mainImg.data.id);
+    expect(restartedReadiness.ephemeralMissingInMemoryIds).toContain(extraGoodImg.data.id);
+
+    // Simular registro faltante en media_assets -> bloquea revisión informada
+    const missingReadiness = evaluateSceneryVersionReviewReadiness({
+      ...verLive,
+      visualRefAsset: null,
+    });
+    expect(missingReadiness.hasCompleteMetadataRecord).toBe(false);
+    expect(missingReadiness.missingAssetIds).toContain(mainImg.data.id);
   });
 
   it(

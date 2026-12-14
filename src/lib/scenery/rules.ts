@@ -10,6 +10,7 @@ import {
   type SceneryItemKind,
   type SceneryLifecycleStatus,
   type SceneryLinkType,
+  type SceneryVersionRecord,
 } from "@/lib/scenery/types";
 
 const ENV_CATEGORY_SET = new Set<string>(ENVIRONMENT_CATEGORIES);
@@ -194,10 +195,10 @@ export function validateSceneryLinkRule(params: {
 
 /**
  * Valida la integridad de tipo y MIME de los activos referenciados desde `media_assets`
- * para referencias visuales y modelos 3D de entornos y utilería.
+ * para referencias visuales, modelos 3D y referencias adicionales de entornos y utilería.
  */
 export function validateSceneryMediaReference(params: {
-  role: "visual" | "model3d";
+  role: "visual" | "model3d" | "additional";
   assetClass: MediaAssetClass;
   mimeType: string;
 }): { valid: true } | { valid: false; reason: string } {
@@ -222,20 +223,166 @@ export function validateSceneryMediaReference(params: {
     return { valid: true };
   }
 
-  if (
-    params.assetClass !== "original_source" &&
-    params.assetClass !== "character_3d_model"
-  ) {
-    return {
-      valid: false,
-      reason: `El modelo 3D debe referenciar un activo de clase original_source o character_3d_model (recibido: ${params.assetClass}).`,
-    };
+  if (params.role === "model3d") {
+    if (
+      params.assetClass !== "original_source" &&
+      params.assetClass !== "character_3d_model"
+    ) {
+      return {
+        valid: false,
+        reason: `El modelo 3D debe referenciar un activo de clase original_source o character_3d_model (recibido: ${params.assetClass}).`,
+      };
+    }
+    if (!ALLOWED_MODEL3D_MIMES.has(mime)) {
+      return {
+        valid: false,
+        reason: `Tipo MIME "${params.mimeType}" inválido para modelo 3D (usa model/gltf-binary, model/gltf+json o application/octet-stream).`,
+      };
+    }
+    return { valid: true };
   }
-  if (!ALLOWED_MODEL3D_MIMES.has(mime)) {
+
+  // role === "additional": solo se permiten referencias visuales o modelos 3D compatibles con escenarios/utilería.
+  const isValidVisualAdditional =
+    (params.assetClass === "scene_background" ||
+      params.assetClass === "original_source") &&
+    ALLOWED_VISUAL_MIMES.has(mime);
+  const isValidModel3dAdditional =
+    (params.assetClass === "original_source" ||
+      params.assetClass === "character_3d_model") &&
+    ALLOWED_MODEL3D_MIMES.has(mime);
+
+  if (!isValidVisualAdditional && !isValidModel3dAdditional) {
     return {
       valid: false,
-      reason: `Tipo MIME "${params.mimeType}" inválido para modelo 3D (usa model/gltf-binary, model/gltf+json o application/octet-stream).`,
+      reason: `La referencia adicional (${params.assetClass}, ${params.mimeType}) es incompatible con el propósito de escenarios/utilería (solo imágenes PNG/JPEG/WEBP de scene_background/original_source o modelos 3D GLB/GLTF).`,
     };
   }
   return { valid: true };
+}
+
+/**
+ * Valida la propiedad y ámbito de un activo en `media_assets` antes de vincularlo
+ * a una versión de escenario o utilería (AUD-05).
+ */
+export function validateSceneryAssetOwnership(params: {
+  sceneryItemId: string;
+  assetId: string;
+  role: "visual" | "model3d" | "additional";
+  characterId: string | null;
+  isReusable: boolean;
+  technicalMetadata: Record<string, unknown> | null;
+}): { valid: true } | { valid: false; reason: string } {
+  if (params.characterId !== null) {
+    return {
+      valid: false,
+      reason: `El activo ${params.assetId} pertenece a un personaje oficial (character_id asignado) y no puede vincularse como referencia (${params.role}) de escenario/utilería.`,
+    };
+  }
+
+  const rawBoundItemId = params.technicalMetadata?.scenery_item_id;
+  const boundSceneryItemId =
+    typeof rawBoundItemId === "string" && rawBoundItemId.trim().length > 0
+      ? rawBoundItemId.trim()
+      : null;
+
+  if (
+    boundSceneryItemId !== null &&
+    boundSceneryItemId !== params.sceneryItemId &&
+    !params.isReusable
+  ) {
+    return {
+      valid: false,
+      reason: `El activo ${params.assetId} está asignado de forma exclusiva a otro escenario/utilería (${boundSceneryItemId}) y no está marcado como reutilizable.`,
+    };
+  }
+
+  return { valid: true };
+}
+
+export interface SceneryVersionReviewReadiness {
+  readonly hasCompleteMetadataRecord: boolean;
+  readonly hasLiveProductiveVisualPreview: boolean;
+  readonly missingAssetIds: readonly string[];
+  readonly ephemeralMissingInMemoryIds: readonly string[];
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Evalúa si la versión seleccionada tiene sus recursos completos y disponibles para
+ * sustentar una revisión editorial informada antes de aprobar o activar (AUD-03).
+ */
+export function evaluateSceneryVersionReviewReadiness(
+  version: SceneryVersionRecord,
+): SceneryVersionReviewReadiness {
+  const missingAssetIds: string[] = [];
+  const ephemeralMissingInMemoryIds: string[] = [];
+  const warnings: string[] = [];
+
+  if (!version.visualRefAsset) {
+    missingAssetIds.push(version.visualRefAssetId);
+    warnings.push(
+      `No se encontró el registro de la referencia visual maestra (${version.visualRefAssetId}) en media_assets.`,
+    );
+  } else if (
+    !version.visualRefAsset.signedPreview?.isProductive &&
+    !version.visualRefAsset.signedPreview?.existsInLocalMemory
+  ) {
+    ephemeralMissingInMemoryIds.push(version.visualRefAsset.id);
+    warnings.push(
+      `El binario de la referencia visual maestra (${version.visualRefAsset.storageKey}) no está disponible en memoria local (adaptador efímero Opción B).`,
+    );
+  }
+
+  if (version.model3dAssetId) {
+    if (!version.model3dAsset) {
+      missingAssetIds.push(version.model3dAssetId);
+      warnings.push(
+        `No se encontró el registro del modelo 3D (${version.model3dAssetId}) en media_assets.`,
+      );
+    } else if (
+      !version.model3dAsset.signedPreview?.isProductive &&
+      !version.model3dAsset.signedPreview?.existsInLocalMemory
+    ) {
+      ephemeralMissingInMemoryIds.push(version.model3dAsset.id);
+      warnings.push(
+        `El binario del modelo 3D (${version.model3dAsset.storageKey}) no está disponible en memoria local (adaptador efímero Opción B).`,
+      );
+    }
+  }
+
+  const resolvedAdditionalIds = new Set(version.additionalRefAssets.map((a) => a.id));
+  for (const extraId of version.additionalRefAssetIds) {
+    if (!resolvedAdditionalIds.has(extraId)) {
+      missingAssetIds.push(extraId);
+      warnings.push(
+        `No se encontró el registro de la referencia adicional (${extraId}) en media_assets.`,
+      );
+    }
+  }
+  for (const extraAsset of version.additionalRefAssets) {
+    if (
+      !extraAsset.signedPreview?.isProductive &&
+      !extraAsset.signedPreview?.existsInLocalMemory
+    ) {
+      ephemeralMissingInMemoryIds.push(extraAsset.id);
+      warnings.push(
+        `El binario de la referencia adicional (${extraAsset.storageKey}) no está disponible en memoria local (adaptador efímero Opción B).`,
+      );
+    }
+  }
+
+  const hasCompleteMetadataRecord = missingAssetIds.length === 0;
+  const hasLiveProductiveVisualPreview =
+    hasCompleteMetadataRecord &&
+    Boolean(version.visualRefAsset?.signedPreview?.isProductive) &&
+    ephemeralMissingInMemoryIds.length === 0;
+
+  return {
+    hasCompleteMetadataRecord,
+    hasLiveProductiveVisualPreview,
+    missingAssetIds,
+    ephemeralMissingInMemoryIds,
+    warnings,
+  };
 }
