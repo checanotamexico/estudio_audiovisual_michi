@@ -3,6 +3,7 @@ import {
   ADMIN_APPROVALS_PATH,
   ADMIN_DOSSIERS_PATH,
   ADMIN_HOME_PATH,
+  ADMIN_NEWS_PATH,
 } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
@@ -109,12 +110,19 @@ export default async function AdminDashboardPage() {
               <h2 className="mt-4 text-xl font-semibold">{title}</h2>
               <p className="mt-2 leading-7 text-slate-400">{description}</p>
               {isDossierCard ? (
-                <div className="mt-5">
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <Link
+                    href={ADMIN_NEWS_PATH}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300"
+                  >
+                    Centro de noticias (US-010)
+                    <span aria-hidden="true">→</span>
+                  </Link>
                   <Link
                     href={ADMIN_DOSSIERS_PATH}
                     className="inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-200"
                   >
-                    Abrir expedientes editoriales
+                    Expedientes editoriales
                     <span aria-hidden="true">→</span>
                   </Link>
                 </div>
