@@ -52,6 +52,12 @@ import {
   type PostgresLikeError,
 } from "@/lib/dossier/validation";
 import { assertServerEnvironment } from "@/lib/env.server";
+import {
+  mapVerificationPolicyRow,
+  mapVerificationReportRow,
+  type DbDossierVerificationReportRow,
+  type DbVerificationPolicyRow,
+} from "@/lib/dossier/verification-server";
 
 // =============================================================================
 // Tipos de filas PostgreSQL (esquema public, migraciones 0001-0013)
@@ -756,6 +762,8 @@ export async function getEditorialDossierDetail(
       segmentsRes,
       adminsRes,
       auditRes,
+      verificationReportsRes,
+      verificationPoliciesRes,
     ] = await Promise.all([
       client
         .from("news_items")
@@ -822,6 +830,21 @@ export async function getEditorialDossierDetail(
         .in("entity_id", [dossierRow.id, dossierRow.news_item_id])
         .order("occurred_at", { ascending: false })
         .limit(60),
+      client
+        .from("dossier_verification_reports")
+        .select(
+          "id, dossier_id, news_item_id, report_version, parent_report_id, trigger_mode, policy_id, policy_version, news_content_sha256, verification_status, independent_sources_count, minimum_sources_required, sources_consulted, claims_report, inconsistencies, summary, insufficient_reason, report_payload, provider_config_id, provider_code, model_name, cost_usd, generated_by_actor_type, generated_by_admin_id, generated_by_job_id, created_at",
+        )
+        .eq("dossier_id", dossierRow.id)
+        .order("report_version", { ascending: false })
+        .limit(30),
+      client
+        .from("editorial_verification_policies")
+        .select(
+          "id, version_number, is_active, min_composite_priority, min_social_impact, min_independent_sources, require_url_resolution, change_reason, created_by, created_at",
+        )
+        .order("version_number", { ascending: false })
+        .limit(20),
     ]);
 
     const queryError =
@@ -1076,6 +1099,23 @@ export async function getEditorialDossierDetail(
       corrections,
     });
 
+    const verificationReports = (
+      (verificationReportsRes.data ?? []) as DbDossierVerificationReportRow[]
+    )
+      .map((row) => mapVerificationReportRow(row, adminNameById))
+      .sort((a, b) => b.reportVersion - a.reportVersion);
+
+    const verificationPolicyHistory = (
+      (verificationPoliciesRes.data ?? []) as DbVerificationPolicyRow[]
+    )
+      .map(mapVerificationPolicyRow)
+      .sort((a, b) => b.versionNumber - a.versionNumber);
+
+    const activeVerificationPolicy =
+      verificationPolicyHistory.find((p) => p.isActive) ??
+      verificationPolicyHistory[0] ??
+      null;
+
     return {
       status: "ready",
       dossier,
@@ -1083,6 +1123,9 @@ export async function getEditorialDossierDetail(
       claims,
       evidences,
       verifications,
+      verificationReports,
+      activeVerificationPolicy,
+      verificationPolicyHistory,
       versions,
       corrections,
       productionEditions,
