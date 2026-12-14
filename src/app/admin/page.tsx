@@ -1,0 +1,110 @@
+import { ADMIN_HOME_PATH } from "@/lib/auth/routes";
+import { requireAdminSession } from "@/lib/auth/server";
+
+export const dynamic = "force-dynamic";
+
+const studioAreas = [
+  [
+    "01",
+    "Mesa editorial",
+    "Noticias, verificación, selección y escaleta.",
+    "Próxima historia",
+  ],
+  [
+    "02",
+    "Personajes y activos",
+    "Ocho identidades oficiales (CAT-01 a CAT-08), voces y referencias maestras.",
+    "Gobernanza DOC-06",
+  ],
+  [
+    "03",
+    "Producción audiovisual",
+    "Guiones, cápsulas, animación, edición y control de calidad.",
+    "Pipeline protegido",
+  ],
+  [
+    "04",
+    "Aprobación y publicación",
+    "Revisión humana obligatoria sobre versión final y distribución multiplataforma.",
+    "Control editorial",
+  ],
+] as const;
+
+export default async function AdminDashboardPage() {
+  const session = await requireAdminSession({ nextPath: ADMIN_HOME_PATH });
+
+  return (
+    <main className="space-y-10 pb-10">
+      <section className="max-w-3xl">
+        <p className="mb-3 text-sm font-semibold uppercase tracking-[0.22em] text-sky-300">
+          Centro de operaciones · Sesión verificada
+        </p>
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight md:text-5xl">
+          Bienvenido, <span className="text-amber-300">{session.profile.displayName}.</span>
+        </h1>
+        <p className="mt-4 max-w-2xl text-base leading-7 text-slate-300">
+          Tu identidad administrativa fue validada en el servidor contra{" "}
+          <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-amber-200">
+            admin_profiles
+          </code>
+          . Ninguna acción editorial ni publicación se ejecuta automáticamente al iniciar sesión.
+        </p>
+      </section>
+
+      <section
+        aria-label="Resumen de identidad administrativa"
+        className="grid gap-4 sm:grid-cols-3"
+      >
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+          <p className="text-xs uppercase tracking-[0.18em] text-slate-400">Rol verificado</p>
+          <p className="mt-2 text-lg font-semibold text-slate-100">
+            Administrador único (MVP)
+          </p>
+          <p className="mt-1 text-xs text-emerald-300">Perfil activo en servidor</p>
+        </div>
+
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+          <p className="text-xs uppercase tracking-[0.18em] text-slate-400">Cuenta autenticada</p>
+          <p className="mt-2 truncate text-lg font-semibold text-slate-100">
+            {session.email ?? "Administrador autorizado"}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">Sesión SSR mediante cookies seguras</p>
+        </div>
+
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+          <p className="text-xs uppercase tracking-[0.18em] text-slate-400">Zona horaria</p>
+          <p className="mt-2 text-lg font-semibold text-slate-100">
+            {session.profile.timezone}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">Configuración de perfil administrativo</p>
+        </div>
+      </section>
+
+      <section aria-label="Áreas del estudio" className="grid gap-4 sm:grid-cols-2">
+        {studioAreas.map(([number, title, description, badge]) => (
+          <article
+            key={number}
+            className="rounded-2xl border border-white/10 bg-white/[0.04] p-6"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-amber-300">{number}</p>
+              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-slate-300">
+                {badge}
+              </span>
+            </div>
+            <h2 className="mt-4 text-xl font-semibold">{title}</h2>
+            <p className="mt-2 leading-7 text-slate-400">{description}</p>
+          </article>
+        ))}
+      </section>
+
+      <aside className="rounded-2xl border border-sky-300/20 bg-sky-300/[0.06] p-5">
+        <p className="font-medium text-sky-100">Regla editorial innegociable</p>
+        <p className="mt-2 text-sm leading-6 text-slate-300">
+          Ningún contenido se publica sin la aprobación expresa del administrador sobre la versión
+          final. La ausencia de aprobación mantiene el material en espera.
+        </p>
+      </aside>
+    </main>
+  );
+}

@@ -1,0 +1,34 @@
+export const LOGIN_PATH = "/login";
+export const ACCESS_DENIED_PATH = "/acceso-denegado";
+export const ADMIN_HOME_PATH = "/admin";
+export const DASHBOARD_ALIAS_PATH = "/dashboard";
+export const LOGOUT_API_PATH = "/api/auth/logout";
+
+export const PROTECTED_PAGE_PREFIXES = [
+  ADMIN_HOME_PATH,
+  DASHBOARD_ALIAS_PATH,
+] as const;
+
+export const PROTECTED_API_PREFIXES = ["/api/admin"] as const;
+
+export const PUBLIC_AUTH_PATHS = [LOGIN_PATH, ACCESS_DENIED_PATH] as const;
+
+function matchesSegmentPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+export function isProtectedPagePath(pathname: string): boolean {
+  return PROTECTED_PAGE_PREFIXES.some((prefix) =>
+    matchesSegmentPrefix(pathname, prefix),
+  );
+}
+
+export function isProtectedApiPath(pathname: string): boolean {
+  return PROTECTED_API_PREFIXES.some((prefix) =>
+    matchesSegmentPrefix(pathname, prefix),
+  );
+}
+
+export function isAuthPublicPath(pathname: string): boolean {
+  return PUBLIC_AUTH_PATHS.some((path) => matchesSegmentPrefix(pathname, path));
+}
