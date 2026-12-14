@@ -7,6 +7,7 @@ import {
   ADMIN_HOME_PATH,
   ADMIN_NEWS_PATH,
   ADMIN_RUNDOWN_PATH,
+  ADMIN_SCENERY_PATH,
 } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
@@ -147,6 +148,13 @@ export default async function AdminDashboardPage() {
                     className="inline-flex items-center gap-2 rounded-xl bg-emerald-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-200"
                   >
                     Abrir estudio de personajes
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                  <Link
+                    href={ADMIN_SCENERY_PATH}
+                    className="inline-flex items-center gap-2 rounded-xl bg-teal-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-teal-200"
+                  >
+                    Escenarios y utilería
                     <span aria-hidden="true">→</span>
                   </Link>
                   <Link
