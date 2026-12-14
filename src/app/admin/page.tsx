@@ -1,5 +1,10 @@
 import Link from "next/link";
-import { ADMIN_APPROVALS_PATH, ADMIN_HOME_PATH } from "@/lib/auth/routes";
+import {
+  ADMIN_APPROVALS_PATH,
+  ADMIN_ASSETS_PATH,
+  ADMIN_CHARACTERS_PATH,
+  ADMIN_HOME_PATH,
+} from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
 export const dynamic = "force-dynamic";
@@ -84,13 +89,16 @@ export default async function AdminDashboardPage() {
       <section aria-label="Áreas del estudio" className="grid gap-4 sm:grid-cols-2">
         {studioAreas.map(([number, title, description, badge]) => {
           const isApprovalsCard = number === "04";
+          const isCharactersCard = number === "02";
           return (
             <article
               key={number}
               className={
                 isApprovalsCard
                   ? "rounded-2xl border border-amber-300/30 bg-amber-300/[0.05] p-6"
-                  : "rounded-2xl border border-white/10 bg-white/[0.04] p-6"
+                  : isCharactersCard
+                    ? "rounded-2xl border border-sky-300/30 bg-sky-300/[0.05] p-6"
+                    : "rounded-2xl border border-white/10 bg-white/[0.04] p-6"
               }
             >
               <div className="flex items-center justify-between gap-2">
@@ -101,6 +109,23 @@ export default async function AdminDashboardPage() {
               </div>
               <h2 className="mt-4 text-xl font-semibold">{title}</h2>
               <p className="mt-2 leading-7 text-slate-400">{description}</p>
+              {isCharactersCard ? (
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <Link
+                    href={ADMIN_CHARACTERS_PATH}
+                    className="inline-flex items-center gap-2 rounded-xl bg-sky-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-200"
+                  >
+                    Abrir estudio de personajes
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                  <Link
+                    href={ADMIN_ASSETS_PATH}
+                    className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-white/30"
+                  >
+                    Biblioteca de activos
+                  </Link>
+                </div>
+              ) : null}
               {isApprovalsCard ? (
                 <div className="mt-5">
                   <Link

@@ -1,6 +1,8 @@
 export const LOGIN_PATH = "/login";
 export const ACCESS_DENIED_PATH = "/acceso-denegado";
 export const ADMIN_HOME_PATH = "/admin";
+export const ADMIN_CHARACTERS_PATH = "/admin/personajes";
+export const ADMIN_ASSETS_PATH = "/admin/activos";
 export const ADMIN_APPROVALS_PATH = "/admin/aprobaciones";
 export const DASHBOARD_ALIAS_PATH = "/dashboard";
 export const LOGOUT_API_PATH = "/api/auth/logout";
