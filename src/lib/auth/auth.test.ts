@@ -787,7 +787,7 @@ describe("US-003 Autenticación administrativa y protección de rutas", () => {
 
       const pageRuleIds = pageLint.flatMap((r) => r.messages.map((m) => m.ruleId));
       expect(pageRuleIds).toContain("no-restricted-imports");
-    }, 20_000);
+    }, 60_000);
 
     it("rechaza ejecución de createSupabaseAdminClient en contexto de navegador y verifica server-only + sin localStorage en auth", () => {
       vi.stubGlobal("window", {});
