@@ -1,6 +1,9 @@
 -- supabase/tests/phase_b_ring2.sql
--- Suite de verificación Fase B — US-005 Anillo 2 (30 tablas, 111 FKs, T-23 a T-28)
+-- [HISTÓRICA — BASELINE US-005 0001–0010 — EXCLUIDA DE CI ACTIVO]
+-- Suite histórica de verificación Fase B — US-005 Anillo 2 (30 tablas, 111 FKs, T-23 a T-28)
 -- + separación estricta Capa A (GRANT/REVOKE), Capa B (RLS solo anon/authenticated) y Capa D (triggers service_role).
+-- Válida únicamente sobre el corte histórico 0001–0010 (antes de 0013..0020).
+-- Para regresión acumulativa sobre HEAD (0001–0020+), usar las suites activas documentadas en supabase/README.md.
 
 \set ON_ERROR_STOP on
 
