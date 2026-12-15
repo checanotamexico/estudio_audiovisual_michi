@@ -327,6 +327,8 @@ BEGIN
   INSERT INTO public.news_verifications (news_item_id, source_id, source_url, claim_type, excerpt_summary, verification_result, verified_by_admin_id)
   VALUES (v_news_id, v_source_id, 'https://fuente.ejemplo/nota', 'fact', 'Verificación de prueba US-006', 'corroborated', v_admin_id);
 
+  PERFORM public.record_editorial_decision('news_selection', v_news_id, 'approved', NULL, NULL, 'Selección aprobada US-006');
+
   INSERT INTO public.editions (code, title, edition_type, broadcast_date, target_publish_at, created_by)
   VALUES ('MN-US006', 'Emisión US-006', 'daily_regular', '2026-12-18', now() + interval '1 day', v_admin_id)
   RETURNING id INTO v_ed_id;
@@ -335,18 +337,22 @@ BEGIN
   VALUES ('MN-US006-DRAFT', 'Emisión Borrador US-006', 'daily_regular', '2026-12-19', now() + interval '2 days', v_admin_id)
   RETURNING id INTO v_ed_draft_id;
 
-  INSERT INTO public.rundown_segments (edition_id, position, slot_role, section_key, character_version_id, news_item_id, target_duration_sec)
-  VALUES (v_ed_id, 1, 'opening', 'apertura', v_cat01_v1, v_news_id, 60);
+  -- Fixtures migrados a las RPCs oficiales de US-020 (sin GRANT temporal sobre rundown_segments; 900 s exactos 1..9).
+  PERFORM public.create_edition_rundown_segment(
+    v_ed_id, 1, 'opening', 'apertura', v_cat01_v1, 60, 'institutional', NULL, v_news_id
+  );
 
   FOR v_rec IN SELECT code, active_version_id FROM public.characters WHERE code <> 'CAT-01' ORDER BY code LOOP
-    INSERT INTO public.rundown_segments (edition_id, position, slot_role, section_key, character_version_id, target_duration_sec)
-    VALUES (v_ed_id, v_pos, 'section', 's-' || v_rec.code, v_rec.active_version_id, 90)
-    RETURNING id INTO v_seg_extra_id;
+    SELECT id INTO v_seg_extra_id
+    FROM public.create_edition_rundown_segment(
+      v_ed_id, v_pos, 'section', 's-' || v_rec.code, v_rec.active_version_id, 110, 'news', 'economia', v_news_id
+    );
     v_pos := v_pos + 1;
   END LOOP;
 
-  INSERT INTO public.rundown_segments (edition_id, position, slot_role, section_key, character_version_id, target_duration_sec)
-  VALUES (v_ed_id, 99, 'closing', 'cierre', v_cat01_v1, 60);
+  PERFORM public.create_edition_rundown_segment(
+    v_ed_id, v_pos, 'closing', 'cierre', v_cat01_v1, 70, 'institutional'
+  );
 
   INSERT INTO public.capsules (edition_id, rundown_segment_id)
   VALUES (v_ed_id, v_seg_extra_id)
@@ -626,6 +632,15 @@ BEGIN
     v_blocked := true;
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'RLS-05 FALLO: admin modificó reply_drafts.approval_gate directamente.'; END IF;
+
+  -- Negativa 8 (US-020 Alternativa A): admin NO puede hacer DELETE directo en rundown_segments (solo vía 4 RPCs).
+  v_blocked := false;
+  BEGIN
+    DELETE FROM public.rundown_segments WHERE edition_id = v_ed_id;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'RLS-05 FALLO: admin pudo ejecutar DELETE directo en rundown_segments.'; END IF;
 
   -- Negativa 7: admin NO puede falsificar audit_events con actor_type = 'worker'.
   v_blocked := false;

@@ -1,6 +1,8 @@
 -- supabase/tests/phase_a_ring1.sql
--- Suite de verificación Fase A — US-005 Anillo 1 (24 tablas, 99 FKs, T-01 a T-22).
--- Diseñada para ejecutarse en Supabase local inmediatamente después de aplicar 0001-0009 (ANTES de 0010).
+-- [HISTÓRICA — BASELINE US-005 0001–0010 — EXCLUIDA DE CI ACTIVO]
+-- Suite histórica de verificación Fase A — US-005 Anillo 1 (24 tablas, 99 FKs, T-01 a T-22).
+-- Válida únicamente sobre el corte histórico 0001–0009 (y regresión 0001–0010).
+-- Para regresión acumulativa sobre HEAD (0001–0020+), usar las suites activas documentadas en supabase/README.md.
 
 \set ON_ERROR_STOP on
 
