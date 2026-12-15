@@ -11,6 +11,7 @@ import {
   ADMIN_NEWS_PATH,
   ADMIN_RUNDOWN_PATH,
   ADMIN_SCENERY_PATH,
+  ADMIN_SCRIPTS_PATH,
 } from "@/lib/auth/routes";
 import { requireAdminSession } from "@/lib/auth/server";
 
@@ -64,6 +65,12 @@ export default async function AdminLayout({
               className="rounded-xl border border-indigo-300/30 bg-indigo-300/10 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:border-indigo-300/50 hover:bg-indigo-300/15"
             >
               Escaleta (sin relleno)
+            </Link>
+            <Link
+              href={ADMIN_SCRIPTS_PATH}
+              className="rounded-xl border border-violet-300/30 bg-violet-300/10 px-3 py-1.5 text-xs font-semibold text-violet-200 transition hover:border-violet-300/50 hover:bg-violet-300/15"
+            >
+              Guiones y rundown
             </Link>
             <Link
               href={ADMIN_CHARACTERS_PATH}
