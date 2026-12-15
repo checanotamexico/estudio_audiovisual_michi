@@ -4,6 +4,7 @@ export const ADMIN_HOME_PATH = "/admin";
 export const ADMIN_NEWS_PATH = "/admin/noticias";
 export const ADMIN_DOSSIERS_PATH = "/admin/expedientes";
 export const ADMIN_RUNDOWN_PATH = "/admin/escaleta";
+export const ADMIN_SCRIPTS_PATH = "/admin/guiones";
 export const ADMIN_CHARACTERS_PATH = "/admin/personajes";
 export const ADMIN_SCENERY_PATH = "/admin/escenarios";
 export const ADMIN_ASSETS_PATH = "/admin/activos";
