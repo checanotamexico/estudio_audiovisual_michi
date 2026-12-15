@@ -1,15 +1,15 @@
 # Especificación Técnica y Funcional — US-020: Guiones y Rundown Editorial (v7.0 Consolidada — AG-020-07)
 
-**Versión documental:** v7.0 (AG-020-07)  
+**Versión documental:** v7.1 (Cierre de implementación US-020, base v7.0 AG-020-07)  
 **Fecha:** 2026-12-15  
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Historia:** US-020 — Guiones y rundown editorial  
-**Ruta destino planificada en repositorio (al autorizarse):** `docs/product/US-020-SPECIFICATION.md`  
-**SHA de referencia verificado (`origin/main`):** `be34c59e44ea69317723413f867e4ccb512ccd57`  
-**Documentos hermanos sincronizados (v7.0 — AG-020-07):**  
-- `docs/product/US-020-ACCEPTANCE-TESTS.md` (v7.0 — 158 IDs únicos: 150 cierre US-020 + 1 Cross-Story + 7 diferidos a US-021/US-022+)  
-- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.0 — solo propuesta, no autorizada)  
-**Estado:** Consolidada para auditoría independiente de ChatGPT *(NO implementada, NO validada técnicamente ni autorizada para implementación; una verificación documental no equivale a una prueba técnica ejecutada)*  
+**Ruta en repositorio:** `docs/product/US-020-SPECIFICATION.md`  
+**Base de diseño original:** `be34c59e44ea69317723413f867e4ccb512ccd57` · **Integración núcleo (PR #36):** `9e972d55f86124e49a396b5929873d7c0a3898ab` · **Remoto Supabase (`wfohhnghckeddzcmshbe`):** `0001`–`0020` alineadas  
+**Documentos hermanos sincronizados:**  
+- `docs/product/US-020-ACCEPTANCE-TESTS.md` (v7.1 — 158 IDs únicos: 150 cierre US-020 + 1 Cross-Story + 7 diferidos a US-021/US-022+)  
+- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.1 — `0020` implementada y aplicada; Sección 9 diferida a US-021/US-022+)  
+**Estado:** **Implementada y validada (cierre integral US-020)** — incluye migración `0020_scripts_and_rundown_editorial.sql` (0 tablas nuevas, 47 totales), 8 endpoints `/api/admin/editions/**` (incluyendo borrador determinista `cost_usd = 0`), taller administrativo interactivo (`/admin/guiones` y `/admin/guiones/[code]`) y suites automatizadas en verde. Las capacidades de persistencia durable de snapshots y ejecución de cápsulas permanecen diferidas a **US-021 / US-022+**, y `storageIsProductive = false` sigue vigente hasta el ADR de Object Storage (`PEND-20-04`).
 
 ### Historial de cambios documentales
 
@@ -21,7 +21,8 @@
 | v4.0 | AG-020-04 | 2026-12-14 | Resolución F-01 (`sources[].excerpt`), F-02..F-04 (unicidad, invalidación y actor US-021), F-05 (`target_duration_sec`), F-06 (separación cierre US-020/US-021) y F-07 (4 RPCs). |
 | v5.0 | AG-020-05 | 2026-12-14 | Conciliación total H-13/H-14/H-15: corrección de referencias internas (`4.3`, `5.1`–`5.3`), modelo `BYPASSRLS`/ACL/RLS/`SECURITY DEFINER`/SSR y contrato completo `EditionScriptHandoffV1`. |
 | v6.0 | AG-020-06 | 2026-12-14 | Integridad del handoff H-16 a H-19: identidad/unicidad de snapshots, invalidación transaccional, contrato multicapa de `sources[].excerpt` y 6 puntos de control. |
-| **v7.0** | **AG-020-07** | **2026-12-15** | **Cierre documental bloques A–F:** privilegios efectivos (`proacl`/`PUBLIC`/herencia) e identidad real del principal (`0012`); `P0002` vs `23503` y `NULL`/vacío/0 segmentos en `reorder`; garantía MVCC CTE único en PG 17 `READ COMMITTED`; `UNIQUE NULLS NOT DISTINCT` (sin UUID cero) + FK compuesta `(active_handoff_snapshot_id, id)` + guarda anti-invalidado; orden uniforme de locks y protocolo de fencing token + lease + reconocimiento; trazabilidad limpia con requisito primario único por prueba (158 IDs). |
+| v7.0 | AG-020-07 | 2026-12-15 | Cierre documental bloques A–F: privilegios efectivos (`proacl`/`PUBLIC`/herencia), `P0002` vs `23503`, garantía MVCC CTE único en PG 17, `UNIQUE NULLS NOT DISTINCT`, orden uniforme de locks y partición 1:1 de 158 IDs. |
+| **v7.1** | **US-020 Cierre** | **2026-12-15** | **Implementación y cierre operativo de US-020:** migración `0020_scripts_and_rundown_editorial.sql` integrada (PR #36) y aplicada en remoto (`wfohhnghckeddzcmshbe`), UI interactiva `/admin/guiones` + `/admin/guiones/[code]` y endpoint determinista `POST /api/admin/editions/[code]/scripts/draft`. |
 
 ---
 

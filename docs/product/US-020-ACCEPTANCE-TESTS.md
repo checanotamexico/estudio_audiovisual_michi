@@ -1,15 +1,15 @@
 # Plan y Matriz Maestra de Pruebas de Aceptación — US-020: Guiones y Rundown Editorial (v7.0 Consolidada — AG-020-07)
 
-**Versión documental:** v7.0 (AG-020-07)  
+**Versión documental:** v7.1 (Cierre de implementación US-020, base v7.0 AG-020-07)  
 **Fecha:** 2026-12-15  
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Historia:** US-020 — Guiones y rundown editorial  
-**Ruta destino planificada en repositorio (al autorizarse):** `docs/product/US-020-ACCEPTANCE-TESTS.md`  
-**SHA de referencia verificado (`origin/main`):** `be34c59e44ea69317723413f867e4ccb512ccd57`  
-**Documentos hermanos sincronizados (v7.0 — AG-020-07):**  
-- `docs/product/US-020-SPECIFICATION.md` (v7.0 — AG-020-07)  
-- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.0 — solo propuesta, no autorizada)  
-**Estado:** Consolidado para revisión posterior *(ninguna prueba técnica de este documento ha sido implementada ni ejecutada; verificación documental ≠ ejecución técnica)*  
+**Ruta en repositorio:** `docs/product/US-020-ACCEPTANCE-TESTS.md`  
+**Base de diseño original:** `be34c59e44ea69317723413f867e4ccb512ccd57` · **Integración núcleo (PR #36):** `9e972d55f86124e49a396b5929873d7c0a3898ab`  
+**Documentos hermanos sincronizados:**  
+- `docs/product/US-020-SPECIFICATION.md` (v7.1 — Implementada y validada)  
+- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.1 — `0020` aplicada; Sección 9 diferida a US-021/US-022+)  
+**Estado:** **Implementado y validado para el alcance de cierre US-020** mediante Vitest (`src/lib/scripts/scripts.test.ts`, `src/lib/scripts/ui-helpers.test.ts`, `src/lib/crypto/hash.test.ts`), PostgreSQL 17 local (`supabase/tests/us020_scripts_rundown_audit.sql` y `supabase/tests/us020_concurrency_2session.mjs`, 23/23 PASS, 0 *deadlocks*) y regresión RLS (`supabase/tests/us006_rls_security_audit.sql`). Los 7 casos diferidos (`HAND-20-15..17`, `HAND-20-19..21`, `HAND-20-23`) permanecen asignados a **US-021 / US-022+**.
 
 ### Historial de cambios documentales
 
@@ -21,7 +21,8 @@
 | v4.0 | AG-020-04 | 2026-12-14 | Refuerzo F-01 (`SRC-20-04`/`07`) y F-05 (`CONC-20-14`), reclasificación F-06 y +3 casos (`REORD-20-10`, `HAND-20-16`/`17`) → 152 IDs únicos. |
 | v5.0 | AG-020-05 | 2026-12-14 | Conciliación H-13/H-14/H-15: modelo `BYPASSRLS`/ACL/RLS en `SEC-20-04`/`05A`/`05B` y `HAND-20-17`, referencias exactas de sección. Conserva 152 IDs únicos. |
 | v6.0 | AG-020-06 | 2026-12-14 | Integridad del handoff H-16 a H-19: +4 casos nuevos (`HAND-20-18` cierre US-020; `HAND-20-19`..`21` diferidos US-021/US-022+) → 156 IDs únicos. |
-| **v7.0** | **AG-020-07** | **2026-12-15** | **Cierre documental Bloques A–F:** (A) privilegios efectivos/herencia en `SEC-20-13`, 4 principales en `SEC-20-14` e identidad real del principal en `SEC-20-05B`; (B) separación `NULL`/vacío/escaleta vacía en `REORD-20-09`, SQLSTATE `P0002` vs `23503` en `REORD-20-10` y fingerprints explícitos en `REORD-20-06`; (C) consistencia MVCC PG 17 (`+HAND-20-22` cierre US-020); (D) `UNIQUE NULLS NOT DISTINCT` + FK compuesta misma edición + guarda puntero no invalidado en `HAND-20-19` sin UUID cero; (E) doble secuencia de locks + fencing/lease (`+HAND-20-23` diferido US-021/US-022+); (F) partición primaria 1:1 de los **158 IDs únicos** con `CONC-20-06..09` bajo `RF-20-13` → **158 IDs únicos** (150 cierre US-020 + 1 Cross-Story + 7 diferidos). |
+| v7.0 | AG-020-07 | 2026-12-15 | Cierre documental Bloques A–F: `SEC-20-13/14/05B`, `REORD-20-06/09/10`, `+HAND-20-22` MVCC PG 17, `UNIQUE NULLS NOT DISTINCT`, `+HAND-20-23` fencing/lease, partición 1:1 → **158 IDs únicos**. |
+| **v7.1** | **US-020 Cierre** | **2026-12-15** | **Validación técnica ejecutada:** suites Vitest + SQL PG 17 + concurrencia 2 sesiones (`us020_concurrency_2session.mjs`) + pruebas de UI helpers y borrador determinista en verde. |
 
 ---
 

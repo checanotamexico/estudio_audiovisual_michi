@@ -1,23 +1,21 @@
 # Propuesta Técnica de Cambios SQL — US-020: Guiones y Rundown Editorial (v7.0 Consolidada — AG-020-07)
 
-**Versión documental:** v7.0 (AG-020-07)  
+**Versión documental:** v7.1 (Migración `0020` implementada y aplicada; base v7.0 AG-020-07)  
 **Fecha:** 2026-12-15  
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Historia:** US-020 — Guiones y rundown editorial  
-**Ruta destino planificada en repositorio (al autorizarse):** `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md`  
-**SHA de referencia verificado (`origin/main`):** `be34c59e44ea69317723413f867e4ccb512ccd57`  
-**Migraciones actuales en `main`:** `0001` a `0019` (**47 tablas** en `public`, 47/47 con RLS)  
-**Documentos hermanos sincronizados (v7.0 — AG-020-07):**  
-- `docs/product/US-020-SPECIFICATION.md` (v7.0 — AG-020-07)  
-- `docs/product/US-020-ACCEPTANCE-TESTS.md` (v7.0 — AG-020-07)  
+**Ruta en repositorio:** `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md`  
+**Base de diseño original:** `be34c59e44ea69317723413f867e4ccb512ccd57` · **Integración (PR #36):** `9e972d55f86124e49a396b5929873d7c0a3898ab`  
+**Migraciones actuales en `main` y Supabase remoto (`wfohhnghckeddzcmshbe`):** `0001` a `0020` (**47 tablas** en `public`, 47/47 con RLS, **0 tablas nuevas en US-020**)  
+**Documentos hermanos sincronizados:**  
+- `docs/product/US-020-SPECIFICATION.md` (v7.1)  
+- `docs/product/US-020-ACCEPTANCE-TESTS.md` (v7.1)  
 
-> [!CAUTION]
-> **ESTE DOCUMENTO ES EXCLUSIVAMENTE UNA PROPUESTA TÉCNICA DE ARQUITECTURA.**  
-> - **NO** está autorizada para implementación todavía.  
-> - **NO** se ha creado la migración `0020` ni ningún archivo `.sql`.  
-> - **NO** se ha ejecutado SQL ni migración alguna en PostgreSQL local ni en Supabase remoto.  
-> - **NO** se modifican migraciones históricas (`0001`–`0019`) ni se crean tablas nuevas dentro de **US-020** (**0 tablas nuevas en US-020**; el esquema de US-020 permanece en **47 tablas**). La arquitectura de Sección 9 pertenece exclusivamente a futuras migraciones de **US-021** y **US-022+**.  
-> - **Una verificación documental no equivale a una prueba técnica ejecutada.** No se declara ausencia de *deadlocks* ni validación técnica hasta ejecutar pruebas reales en PostgreSQL 17.
+> [!NOTE]
+> **Estado de ejecución (actualizado 2026-12-15):**  
+> - El alcance de **US-020** (Secciones 1 a 8) fue autorizado, implementado en `supabase/migrations/0020_scripts_and_rundown_editorial.sql` (PR #36), validado en PostgreSQL 17 local (`us020_scripts_rundown_audit.sql`, `us020_concurrency_2session.mjs` 23/23 PASS con 0 *deadlocks*, y regresión `us006_rls_security_audit.sql`) y aplicado con autorización expresa en Supabase remoto (`wfohhnghckeddzcmshbe`, `0001`–`0020` 100% alineadas).  
+> - **NO** se modificaron migraciones históricas (`0001`–`0019`) ni se crearon tablas nuevas dentro de US-020 (**47 tablas totales**).  
+> - La **Sección 9** (`edition_handoff_snapshots`, `edition_handoff_snapshot_invalidations`, `active_handoff_snapshot_id` con FK compuesta y protocolo de fencing/lease) permanece exclusivamente como **propuesta arquitectónica diferida a futuras migraciones de US-021 y US-022+**.
 
 ### Historial de cambios documentales
 
