@@ -275,6 +275,8 @@ Los siguientes consumidores potenciales **no se pueden descartar únicamente ley
 
 ## 6. Declaración de límites y estado
 
-- Este documento **no ejecuta** la auditoría externa contra `wfohhnghckeddzcmshbe`, Vercel ni sistemas de terceros.
-- Este documento **no aprueba, rechaza ni cierra** `PEND-20-03` ni la migración `0020`.
-- Los insumos aquí compilados quedan listos para revisión independiente y dictamen por **DeepSeek** y **Hector Manuel**.
+- Este documento fue elaborado inicialmente sobre `be34c59e44ea69317723413f867e4ccb512ccd57` como insumo preparatorio previo a la migración `0020`.
+- **Actualización operativa (2026-12-15):**
+  - Con autorización expresa del propietario del proyecto, la migración `0020_scripts_and_rundown_editorial.sql` (integrada en PR #36, `9e972d5`) fue aplicada sobre Supabase remoto (`wfohhnghckeddzcmshbe`), quedando las migraciones `0001`–`0020` 100% alineadas entre `main` y remoto.
+  - **Resolución de `EXT-04` / `CHK-2003-07`:** el propietario confirmó el 2026-12-15 que el proyecto hermano en Vercel **`estudio_michinoticiero` fue eliminado**, despejando el riesgo de escrituras paralelas desde otro proyecto Vercel contra `wfohhnghckeddzcmshbe`.
+  - Los controles operativos periódicos restantes (`EXT-01..03`, `EXT-05..08`: revisión de logs de PostgREST, Edge Functions, tenedores de `SUPABASE_SERVICE_ROLE_KEY` y backups/restauración) quedan integrados al cierre operativo de Etapa 8 (`DR-09`).

@@ -1,6 +1,11 @@
 import "server-only";
 import { computeCanonicalJsonSha256 } from "@/lib/crypto/hash";
 import {
+  type DeterministicDraftOutput,
+  type DeterministicDraftSegmentInput,
+  generateDeterministicScriptDraft,
+} from "@/lib/scripts/generator";
+import {
   buildEditionScriptHandoffV1,
   type ConsistentHandoffSnapshotRaw,
   HandoffBuildError,
@@ -16,14 +21,20 @@ import {
   validateScriptBodyAgainstContext,
 } from "@/lib/scripts/rules";
 import type {
+  CanonicalCharacterSectionKey,
+  CoverageMode,
   EditionRecord,
   EditionScriptHandoffV1,
   OfficialCharacterCode,
   RundownSegmentRecord,
   RundownTimelineResult,
   ScriptBodyV1,
+  ScriptEvidenceReviewStatus,
+  ScriptEvidenceType,
   ScriptValidationIssue,
+  ScriptVerificationStatus,
   ScriptVersionRecord,
+  SourceReliabilityTier,
 } from "@/lib/scripts/types";
 import type { RundownSectionKey } from "@/lib/rundown/coverage";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -703,4 +714,482 @@ export async function getEditionScriptHandoffByCode(
     }
     throw err;
   }
+}
+
+export interface EditionCatalogCharacterVersion {
+  id: string;
+  versionNumber: number;
+  approvalGate: string;
+  isActiveVersion: boolean;
+}
+
+export interface EditionCatalogCharacter {
+  id: string;
+  code: OfficialCharacterCode;
+  name: string;
+  canonicalSectionKey: CanonicalCharacterSectionKey;
+  isOpenerCloser: boolean;
+  canPresentTragicNews: boolean;
+  initialGovernanceComplete: boolean;
+  activeVersionId: string | null;
+  versions: EditionCatalogCharacterVersion[];
+}
+
+export interface EditionCatalogNewsItem {
+  newsItemId: string;
+  title: string;
+  summary: string;
+  regionScope: string | null;
+  suggestedSectionKey: string | null;
+  isTragic: boolean;
+  selectionGate: string;
+  lifecycleStatus: string;
+  dossierId: string | null;
+  dossierCode: string | null;
+  dossierEditorialStatus: string | null;
+  verificationStatus: ScriptVerificationStatus | null;
+}
+
+export interface EditionCatalogCoverageProposal {
+  id: string;
+  sectionKey: string;
+  proposedAction: string;
+  rationale: string;
+  approvalGate: string;
+  createdAt: string;
+}
+
+export interface EditionWorkspaceCatalogs {
+  characters: EditionCatalogCharacter[];
+  eligibleNews: EditionCatalogNewsItem[];
+  approvedCoverageProposals: EditionCatalogCoverageProposal[];
+}
+
+export async function getEditionWorkspaceCatalogs(
+  supabase: ScriptsSupabaseClient,
+): Promise<ScriptsServiceResult<EditionWorkspaceCatalogs>> {
+  const [charsRes, versionsRes, newsRes, dossiersRes, verifRes, proposalsRes] =
+    await Promise.all([
+      supabase
+        .from("characters")
+        .select(
+          "id, code, name, section_key, is_opener_closer, can_present_tragic_news, initial_governance_complete, active_version_id",
+        )
+        .eq("is_official", true)
+        .eq("is_active", true)
+        .order("code", { ascending: true }),
+      supabase
+        .from("character_versions")
+        .select("id, character_id, version_number, approval_gate")
+        .order("version_number", { ascending: false }),
+      supabase
+        .from("news_items")
+        .select(
+          "id, title, summary, region_scope, suggested_section_key, is_tragic, selection_gate, lifecycle_status",
+        )
+        .eq("selection_gate", "approved")
+        .neq("lifecycle_status", "discarded")
+        .order("created_at", { ascending: false })
+        .limit(80),
+      supabase
+        .from("editorial_dossiers")
+        .select("id, code, news_item_id, editorial_status")
+        .neq("editorial_status", "archived")
+        .limit(120),
+      supabase
+        .from("dossier_verification_reports")
+        .select("news_item_id, verification_status, evaluated_at")
+        .order("evaluated_at", { ascending: false })
+        .limit(120),
+      supabase
+        .from("rundown_coverage_proposals")
+        .select("id, section_key, proposed_action, rationale, approval_gate, created_at")
+        .eq("approval_gate", "approved")
+        .order("created_at", { ascending: false })
+        .limit(30),
+    ]);
+
+  if (charsRes.error) return mapPgErrorToScriptsError(charsRes.error);
+  if (versionsRes.error) return mapPgErrorToScriptsError(versionsRes.error);
+  if (newsRes.error) return mapPgErrorToScriptsError(newsRes.error);
+  if (dossiersRes.error) return mapPgErrorToScriptsError(dossiersRes.error);
+  if (verifRes.error) return mapPgErrorToScriptsError(verifRes.error);
+  if (proposalsRes.error) return mapPgErrorToScriptsError(proposalsRes.error);
+
+  const versionsByChar = new Map<
+    string,
+    Array<{ id: string; versionNumber: number; approvalGate: string }>
+  >();
+  for (const row of (versionsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const charId = String(row.character_id);
+    const list = versionsByChar.get(charId) ?? [];
+    list.push({
+      id: String(row.id),
+      versionNumber: Number(row.version_number),
+      approvalGate: String(row.approval_gate),
+    });
+    versionsByChar.set(charId, list);
+  }
+
+  const characters: EditionCatalogCharacter[] = (
+    (charsRes.data ?? []) as Array<Record<string, unknown>>
+  ).map((row) => {
+    const id = String(row.id);
+    const activeVersionId = row.active_version_id
+      ? String(row.active_version_id)
+      : null;
+    const versions = (versionsByChar.get(id) ?? []).map((v) => ({
+      ...v,
+      isActiveVersion: activeVersionId !== null && v.id === activeVersionId,
+    }));
+    return {
+      id,
+      code: String(row.code) as OfficialCharacterCode,
+      name: String(row.name),
+      canonicalSectionKey: String(row.section_key) as CanonicalCharacterSectionKey,
+      isOpenerCloser: Boolean(row.is_opener_closer),
+      canPresentTragicNews: Boolean(row.can_present_tragic_news),
+      initialGovernanceComplete: Boolean(row.initial_governance_complete),
+      activeVersionId,
+      versions,
+    };
+  });
+
+  const dossierByNews = new Map<
+    string,
+    { id: string; code: string; editorialStatus: string }
+  >();
+  for (const row of (dossiersRes.data ?? []) as Array<Record<string, unknown>>) {
+    const newsId = String(row.news_item_id);
+    if (!dossierByNews.has(newsId)) {
+      dossierByNews.set(newsId, {
+        id: String(row.id),
+        code: String(row.code),
+        editorialStatus: String(row.editorial_status),
+      });
+    }
+  }
+
+  const verifByNews = new Map<string, ScriptVerificationStatus>();
+  for (const row of (verifRes.data ?? []) as Array<Record<string, unknown>>) {
+    const newsId = String(row.news_item_id);
+    if (!verifByNews.has(newsId) && row.verification_status) {
+      verifByNews.set(
+        newsId,
+        String(row.verification_status) as ScriptVerificationStatus,
+      );
+    }
+  }
+
+  const eligibleNews: EditionCatalogNewsItem[] = (
+    (newsRes.data ?? []) as Array<Record<string, unknown>>
+  ).map((row) => {
+    const newsItemId = String(row.id);
+    const dossier = dossierByNews.get(newsItemId) ?? null;
+    return {
+      newsItemId,
+      title: String(row.title),
+      summary: row.summary ? String(row.summary) : "",
+      regionScope: row.region_scope ? String(row.region_scope) : null,
+      suggestedSectionKey: row.suggested_section_key
+        ? String(row.suggested_section_key)
+        : null,
+      isTragic: Boolean(row.is_tragic),
+      selectionGate: String(row.selection_gate),
+      lifecycleStatus: String(row.lifecycle_status),
+      dossierId: dossier?.id ?? null,
+      dossierCode: dossier?.code ?? null,
+      dossierEditorialStatus: dossier?.editorialStatus ?? null,
+      verificationStatus: verifByNews.get(newsItemId) ?? null,
+    };
+  });
+
+  const approvedCoverageProposals: EditionCatalogCoverageProposal[] = (
+    (proposalsRes.data ?? []) as Array<Record<string, unknown>>
+  ).map((row) => ({
+    id: String(row.id),
+    sectionKey: String(row.section_key),
+    proposedAction: String(row.proposed_action),
+    rationale: row.rationale ? String(row.rationale) : "",
+    approvalGate: String(row.approval_gate),
+    createdAt: String(row.created_at),
+  }));
+
+  return {
+    ok: true,
+    data: {
+      characters,
+      eligibleNews,
+      approvedCoverageProposals,
+    },
+  };
+}
+
+export async function generateDeterministicDraftForEdition(
+  supabase: ScriptsSupabaseClient,
+  editionCode: string,
+  options?: { changeReason?: string },
+): Promise<ScriptsServiceResult<DeterministicDraftOutput>> {
+  const ws = await getEditionWorkspaceByCode(supabase, editionCode);
+  if (!ws.ok) return ws;
+
+  if (ws.data.segments.length === 0) {
+    return {
+      ok: false,
+      statusCode: 422,
+      code: "RUNDOWN_EMPTY",
+      message:
+        "Agrega al menos un segmento en la escaleta antes de generar el borrador de guion.",
+    };
+  }
+
+  const { data: snapData, error: snapErr } = await supabase.rpc(
+    "get_edition_handoff_consistent_snapshot",
+    { p_edition_id: ws.data.edition.id },
+  );
+  if (snapErr) return mapPgErrorToScriptsError(snapErr);
+
+  const snap = snapData as ConsistentHandoffSnapshotRaw;
+  const newsIds = Array.from(
+    new Set(
+      snap.segments
+        .map((s) => s.news_item_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const dossierIds = Array.from(
+    new Set(
+      snap.segments
+        .map((s) => s.dossier_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+
+  const [newsRowsRes, sourceRowsRes, claimRowsRes, evidenceRowsRes] =
+    await Promise.all([
+      newsIds.length > 0
+        ? supabase
+            .from("news_items")
+            .select("id, title, summary")
+            .in("id", newsIds)
+        : Promise.resolve({ data: [], error: null }),
+      dossierIds.length > 0
+        ? supabase
+            .from("editorial_dossier_sources")
+            .select(
+              "id, dossier_id, news_item_id, source_name, source_url, consulted_at, excerpt, reliability_tier",
+            )
+            .in("dossier_id", dossierIds)
+            .order("consulted_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+      dossierIds.length > 0
+        ? supabase
+            .from("editorial_dossier_claims")
+            .select(
+              "id, dossier_id, news_item_id, claim_text, classification, attribution, verification_status",
+            )
+            .in("dossier_id", dossierIds)
+            .order("created_at", { ascending: true })
+        : Promise.resolve({ data: [], error: null }),
+      dossierIds.length > 0
+        ? supabase
+            .from("editorial_dossier_evidences")
+            .select(
+              "id, dossier_id, news_item_id, source_id, claim_id, evidence_type, excerpt_or_data, review_status, media_asset_id",
+            )
+            .in("dossier_id", dossierIds)
+            .order("created_at", { ascending: true })
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+  if (newsRowsRes.error) return mapPgErrorToScriptsError(newsRowsRes.error);
+  if (sourceRowsRes.error) return mapPgErrorToScriptsError(sourceRowsRes.error);
+  if (claimRowsRes.error) return mapPgErrorToScriptsError(claimRowsRes.error);
+  if (evidenceRowsRes.error)
+    return mapPgErrorToScriptsError(evidenceRowsRes.error);
+
+  const newsMetaById = new Map<string, { title: string; summary: string }>();
+  for (const row of (newsRowsRes.data ?? []) as Array<Record<string, unknown>>) {
+    newsMetaById.set(String(row.id), {
+      title: String(row.title),
+      summary: row.summary ? String(row.summary) : "",
+    });
+  }
+
+  const sourcesByDossier = new Map<
+    string,
+    NonNullable<DeterministicDraftSegmentInput["news"]>["sources"]
+  >();
+  for (const row of (sourceRowsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const excerpt = typeof row.excerpt === "string" ? row.excerpt.trim() : "";
+    if (!excerpt) continue;
+    const dossierId = String(row.dossier_id);
+    const list = sourcesByDossier.get(dossierId) ?? [];
+    list.push({
+      sourceId: String(row.id),
+      sourceName: String(row.source_name),
+      sourceUrl: row.source_url ? String(row.source_url) : null,
+      consultedAt: row.consulted_at
+        ? String(row.consulted_at)
+        : new Date().toISOString(),
+      excerpt,
+      reliabilityTier: (row.reliability_tier
+        ? String(row.reliability_tier)
+        : "standard") as SourceReliabilityTier,
+    });
+    sourcesByDossier.set(dossierId, list);
+  }
+
+  const claimsByDossier = new Map<
+    string,
+    NonNullable<DeterministicDraftSegmentInput["news"]>["claims"]
+  >();
+  for (const row of (claimRowsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const dossierId = String(row.dossier_id);
+    const list = claimsByDossier.get(dossierId) ?? [];
+    list.push({
+      id: String(row.id),
+      claimText: String(row.claim_text),
+      classification: String(row.classification) as NonNullable<
+        DeterministicDraftSegmentInput["news"]
+      >["claims"][number]["classification"],
+      attribution: row.attribution ? String(row.attribution) : null,
+      verificationStatus: String(row.verification_status) as NonNullable<
+        DeterministicDraftSegmentInput["news"]
+      >["claims"][number]["verificationStatus"],
+    });
+    claimsByDossier.set(dossierId, list);
+  }
+
+  const evidencesByDossier = new Map<
+    string,
+    NonNullable<DeterministicDraftSegmentInput["news"]>["evidences"]
+  >();
+  for (const row of (evidenceRowsRes.data ?? []) as Array<
+    Record<string, unknown>
+  >) {
+    const excerptOrData =
+      typeof row.excerpt_or_data === "string" ? row.excerpt_or_data.trim() : "";
+    if (!excerptOrData) continue;
+    const dossierId = String(row.dossier_id);
+    const list = evidencesByDossier.get(dossierId) ?? [];
+    list.push({
+      evidenceId: String(row.id),
+      sourceId: String(row.source_id),
+      claimId: row.claim_id ? String(row.claim_id) : null,
+      evidenceType: String(row.evidence_type) as ScriptEvidenceType,
+      excerptOrData,
+      reviewStatus: String(row.review_status) as ScriptEvidenceReviewStatus,
+      mediaAssetId: row.media_asset_id ? String(row.media_asset_id) : null,
+    });
+    evidencesByDossier.set(dossierId, list);
+  }
+
+  const verifByNews = new Map(
+    snap.verificationReports.map((v) => [
+      v.news_item_id,
+      { id: v.id, status: v.verification_status },
+    ]),
+  );
+  const updatesByNews = new Map<string, string[]>();
+  for (const u of snap.pendingCriticalUpdates) {
+    const list = updatesByNews.get(u.news_item_id) ?? [];
+    list.push(u.id);
+    updatesByNews.set(u.news_item_id, list);
+  }
+  const corrByNews = new Map<string, string[]>();
+  for (const c of snap.openCorrections) {
+    const list = corrByNews.get(c.news_item_id) ?? [];
+    list.push(c.id);
+    corrByNews.set(c.news_item_id, list);
+  }
+  const segNotesById = new Map(
+    ws.data.segments.map((s) => [s.id, s.editorialNotes]),
+  );
+
+  const draftSegments: DeterministicDraftSegmentInput[] = snap.segments.map(
+    (seg) => {
+      const newsMeta = seg.news_item_id
+        ? newsMetaById.get(seg.news_item_id) ?? null
+        : null;
+      const verif = seg.news_item_id
+        ? verifByNews.get(seg.news_item_id) ?? null
+        : null;
+      const hasDossier = Boolean(seg.news_item_id && seg.dossier_id);
+
+      return {
+        rundownSegmentId: seg.id,
+        position: seg.position,
+        slotRole: seg.slot_role,
+        sectionKey: seg.section_key as CanonicalCharacterSectionKey,
+        coverageSectionKey: seg.coverage_section_key
+          ? (seg.coverage_section_key as RundownSectionKey)
+          : null,
+        coverageMode: seg.coverage_mode as CoverageMode,
+        characterCode: seg.character_code,
+        characterVersionId: seg.character_version_id,
+        cameoCharacterVersionId: seg.cameo_character_version_id,
+        targetDurationSec: seg.target_duration_sec,
+        editorialNotes: segNotesById.get(seg.id) ?? null,
+        news: hasDossier
+          ? {
+              newsItemId: seg.news_item_id!,
+              title: newsMeta?.title ?? `Noticia ${seg.news_item_id!.slice(0, 8)}`,
+              summary: newsMeta?.summary ?? "",
+              isTragic: Boolean(seg.news_is_tragic),
+              selectionGate: seg.news_selection_gate ?? "approved",
+              lifecycleStatus: seg.news_lifecycle_status ?? "selected",
+              dossierId: seg.dossier_id!,
+              dossierVersionId: null,
+              dossierVersionNumber: seg.dossier_current_version_number ?? 1,
+              dossierVersionSha256:
+                seg.dossier_current_version_sha256 ?? "0".repeat(64),
+              dossierEditorialStatus: seg.dossier_editorial_status ?? "open",
+              verificationReportId: verif?.id ?? null,
+              verificationStatus: verif?.status ?? null,
+              evaluationId: null,
+              coverageProposalId: null,
+              pendingUpdateProposalIds: updatesByNews.get(seg.news_item_id!) ?? [],
+              openCorrectionIds: corrByNews.get(seg.news_item_id!) ?? [],
+              sources: sourcesByDossier.get(seg.dossier_id!) ?? [],
+              claims: claimsByDossier.get(seg.dossier_id!) ?? [],
+              evidences: evidencesByDossier.get(seg.dossier_id!) ?? [],
+            }
+          : null,
+      };
+    },
+  );
+
+  const draft = generateDeterministicScriptDraft({
+    editionId: ws.data.edition.id,
+    editionCode: ws.data.edition.code,
+    editionTitle: ws.data.edition.title,
+    editionType: ws.data.edition.editionType,
+    targetDurationSec: ws.data.edition.targetDurationSec,
+    changeReason:
+      options?.changeReason?.trim() ||
+      (ws.data.scriptVersions.length === 0
+        ? "Borrador inicial determinista de guion (US-020)"
+        : `Actualización de guion desde escaleta vigente (v${ws.data.scriptVersions[0].versionNumber + 1})`),
+    segments: draftSegments,
+    characterStates: snap.characterDoc06.map((c) => ({
+      characterVersionId: c.character_version_id,
+      doc06ActiveCount: c.active_doc06_areas_count,
+      isProductionReady:
+        c.is_active &&
+        c.initial_governance_complete &&
+        c.approval_gate === "approved" &&
+        c.active_doc06_areas_count >= 4,
+    })),
+    sceneryStates: snap.sceneryVersions.map((sc) => ({
+      sceneryVersionId: sc.scenery_version_id,
+      specSha256: sc.spec_sha256,
+      isApprovalActive: sc.is_approval_active,
+    })),
+  });
+
+  return {
+    ok: true,
+    data: draft,
+  };
 }
