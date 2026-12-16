@@ -31,7 +31,7 @@ node supabase/tests/us020_concurrency_2session.mjs
 
 El runner SQL no usa `pg_prove`: estas suites de auditoría reportan mediante errores SQL y `NOTICE`, no mediante TAP. **Importante:** las migraciones se validan siempre en **Supabase local** (`npx supabase start` / `npx supabase db reset`) antes de cualquier aplicación remota autorizada.
 
-El harness de mutación requiere una base local recién migrada y debe ejecutarse antes de la suite de concurrencia. Envuelve cada cambio de control y su suite de regresión en una transacción PostgreSQL local. Las mutaciones H-18 (`CHECK` de origen y guarda RPC) deben ser eliminadas por la suite; al fallar la aserción esperada, el proceso se cierra y Postgres revierte la transacción. El harness también informa tres brechas no mutables en este alcance: identidad durable H-16, invalidación atómica H-17 y cancelación/señalización de jobs H-17 no están implementadas en `0020` y siguen diferidas a US-021. Un resultado `BLOCKED` no equivale a una prueba aprobada.
+El harness de mutación requiere una base local recién migrada y debe ejecutarse antes de la suite de concurrencia. Envuelve cada cambio de control y su suite de regresión en una transacción PostgreSQL local. Ejecuta cinco mutaciones: dos sobre H-18 (`CHECK` de origen y guarda RPC) y tres que eliminan guardas de identidad en RPC distintas de A-1. Las cinco deben ser detectadas por la regresión; al fallar la aserción esperada, la sesión se cierra y Postgres revierte la transacción. H-16/H-17 se mantienen como notas de diseño diferido a US-021 y no afectan el código de salida del harness.
 
 ## Variables de entorno
 

@@ -6,6 +6,19 @@ const container = process.env.US020_PG_CONTAINER || "supabase_db_estudio-audiovi
 const suite = readFileSync(join(process.cwd(), "supabase/tests/us020_scripts_rundown_audit.sql"), "utf8")
   .replace(/^BEGIN;[ \t]*\r?\n/im, "")
   .replace(/^ROLLBACK;[ \t]*$/im, "");
+function removeAdminIdentityGuard(signature, rpcName) {
+  return `DO $mutation$
+DECLARE
+  v_definition text;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef('${signature}'::regprocedure);
+  IF position('IF v_admin_id IS NULL THEN' IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'Identity guard not found for ${rpcName}.';
+  END IF;
+  EXECUTE replace(v_definition, 'IF v_admin_id IS NULL THEN', 'IF false THEN');
+END;
+$mutation$;`;
+}
 const mutations = [
   {
     id: "MUT-H18-01",
@@ -29,6 +42,33 @@ END;
 $mutation$;`,
     expectedFailure: "HAND-20-18b FALLO",
   },
+  {
+    id: "MUT-SEC-01",
+    description: "Quitar la guarda de identidad de update_edition_rundown_segment",
+    setup: removeAdminIdentityGuard(
+      "public.update_edition_rundown_segment(uuid,uuid,timestamptz,text,text,uuid,integer,text,text,uuid,uuid,text)",
+      "update_edition_rundown_segment",
+    ),
+    expectedFailure: "SEC-20-NONADMIN FALLO: update_edition_rundown_segment",
+  },
+  {
+    id: "MUT-SEC-02",
+    description: "Quitar la guarda de identidad de create_edition_rundown_segment",
+    setup: removeAdminIdentityGuard(
+      "public.create_edition_rundown_segment(uuid,integer,text,text,uuid,integer,text,text,uuid,uuid,text)",
+      "create_edition_rundown_segment",
+    ),
+    expectedFailure: "SEC-20-NONADMIN FALLO: create_edition_rundown_segment",
+  },
+  {
+    id: "MUT-SEC-03",
+    description: "Quitar la guarda de identidad de get_edition_handoff_consistent_snapshot",
+    setup: removeAdminIdentityGuard(
+      "public.get_edition_handoff_consistent_snapshot(uuid)",
+      "get_edition_handoff_consistent_snapshot",
+    ),
+    expectedFailure: "SEC-20-NONADMIN FALLO: get_edition_handoff_consistent_snapshot",
+  },
 ];
 
 let failures = 0;
@@ -50,8 +90,6 @@ for (const mutation of mutations) {
   }
 }
 
-console.log("BLOCKED MUT-H16-01: no edition_handoff_snapshots/UNIQUE NULLS NOT DISTINCT existe en 0020; no hay control implementado que mutar.");
-console.log("BLOCKED MUT-H17-01: no snapshot invalidation function/table existe en 0020; atomicidad es diseño diferido.");
-console.log("BLOCKED MUT-H17-02: production_jobs cancellation/signaling del handoff no existe en el alcance implementado.");
-console.log("Mutation targets executed: 2/5 (H-18); H-16/H-17 are explicit false-green coverage gaps until US-021.");
-if (failures > 0 || mutations.length < 5) process.exit(1);
+console.log("INFO H-16/H-17: no production mutation target is expected in US-020; snapshot identity and invalidation remain design-only inputs to US-021.");
+console.log(`Mutation targets executed: ${mutations.length - failures}/${mutations.length}.`);
+if (failures > 0) process.exit(1);

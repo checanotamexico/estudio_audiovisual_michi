@@ -29,6 +29,9 @@ BEGIN
       RAISE EXCEPTION 'SEC-20-NONADMIN FALLO: % se bloqueó por ACL, no por identidad: %', p_rpc_name, v_message;
     END IF;
     RAISE NOTICE 'SEC-20-NONADMIN PASS: % rechazó identidad (SQLSTATE 42501).', p_rpc_name;
+  WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    RAISE EXCEPTION 'SEC-20-NONADMIN FALLO: % no rechazó por identidad con SQLSTATE 42501: %', p_rpc_name, v_message;
   END;
 END;
 $$;
