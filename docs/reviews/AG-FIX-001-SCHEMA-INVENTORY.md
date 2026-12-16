@@ -1,0 +1,24 @@
+# AG-FIX-001: inventario código frente a migraciones
+
+Revisión estática de `src/` y `worker/` contra `supabase/migrations/0001`–`0020`. No se consultó Supabase ni se aplicaron migraciones.
+
+## Tablas invocadas que no existen
+
+| Tabla del código | Referencias | Esquema vigente | Propuesta |
+|---|---|---|---|
+| `episodes` | `src/app/aprobacion/page.tsx`, `src/app/aprobacion/actions.ts`, `src/app/api/cron/monitor/route.ts`, `worker/render-episode.js`; publisher lo usaba antes de esta regularización | No existe. El concepto vigente es `editions` (`0006`), con `broadcast_date`, `status` y `approved_final_version_id`. | Adaptar a `editions` y a `deliverable_versions`; no añadir tabla legado sin una decisión arquitectónica explícita. |
+| `administrators` | `src/app/aprobacion/actions.ts`, `src/app/api/cron/monitor/route.ts`, `src/app/personajes/actions.ts`; aprobación page lo une a `episodes` | No existe. La identidad vigente está en `admin_profiles` (`0002`) con `auth_user_id`, `display_name`, `is_active`; no hay email ni WhatsApp allí. | Adaptar autenticación a `admin_profiles`; definir explícitamente dónde se mantienen contactos antes de habilitar notificaciones. Si se requiere persistir contactos, proponer luego un modelo/migración con consentimiento y RLS. |
+
+## Columnas incompatibles en tablas que sí existen
+
+| Código | Referencias que no coinciden | Columnas vigentes y propuesta |
+|---|---|---|
+| `src/app/personajes/actions.ts` | `characters.master_image_r2_key`, `characters.base_loop_r2_key`; `character_initial_approvals.area`, `approved_by`, `approved_at`; el upsert omite `character_version_id` y `decision`. | `characters` referencia activos versionados; `media_assets` registra activos. `character_initial_approvals` requiere `character_version_id`, `review_area`, `decision`, `decided_by`, y usa `decided_at` (`0004`). Adaptar a activos versionados y a RPC `record_character_initial_approval`; la acción necesita recibir/validar la versión. |
+| `src/app/aprobacion/page.tsx` y `src/app/aprobacion/actions.ts` | Campos `air_date`, `final_video_r2_key`, `actual_duration_sec`, `final_approved_by`, `final_approved_at`, `approved_version_hash` y relación `capsules(id, character_code, segment_order, duration_sec, capsule_status)` en `episodes`; actualiza publicaciones por `episode_id` y estados legado. | `editions` usa `broadcast_date`, `approved_final_version_id`, `status`; aprobación final y publicaciones se vinculan con `deliverable_versions`, `editorial_approvals` y `publications` (`0006`–`0008`). `capsules` no tiene esos campos. Adaptar el flujo al RPC/modelo de aprobación y publicación existente; no migrar los nombres legado. |
+| `src/app/api/cron/monitor/route.ts` | `cost_ledger.provider`, `estimated_cost_usd`, `recorded_at`; `episodes.air_date`, `status`. | `cost_ledger` usa `provider_config_id`, `cost_usd`, `incurred_at`, `edition_id` (`0010`). Adaptar el resumen a `editions.broadcast_date` y agregar `provider_configs` para mostrar proveedores. Los contactos de administradores necesitan una decisión de modelo. |
+| `worker/render-episode.js` | En `capsules`: `episode_id`, `segment_order`, `capsule_status`, `qa_report`, relación directa `characters`, `news_items`; en datos anidados espera `characters.master_image_r2_key`, `elevenlabs_voice_id`, `code`, `news_items.headline`, `script_text`. En `cost_ledger`: `episode_id`, `capsule_id`, `provider`, `process_stage`, `units_consumed`, `estimated_cost_usd`. También actualiza `episodes.status`. | `capsules` tiene `edition_id`, `rundown_segment_id`, `status`, `active_version_id`; versiones, personajes y guiones se enlazan por `capsule_versions`, `character_versions`, `script_versions`, `rundown_segments` y `media_assets` (`0004`, `0006`, `0007`). `cost_ledger` requiere configuración de proveedor y usa `edition_id`, `capsule_version_id`, `process_type`, `usage_units`, `cost_usd` (`0010`). Adaptar el worker a ese grafo y no a columnas de episodio/cápsula legado. |
+| `publications` (código anterior de publisher) | `channel`, `delivery_mode`, `remote_post_id`, `remote_url`, `error_log`. | `publications` usa `target_id`, `external_post_id`, `external_url`, `last_error`, ligada a `deliverable_version_id` (`0008`). El publisher actualizado ya usa estos nombres y la edición aprobada de `0006`/`0007`. |
+
+## Decisión recomendada
+
+Adaptar el código al modelo versionado actual. La excepción posible son datos de contacto de alertas: si el producto requiere persistirlos, diseñar una propuesta de esquema separada; este ticket no crea ni aplica migraciones. El worker de render debe permanecer deshabilitado hasta completar su adaptación y pruebas contra el grafo de versiones. La auditoría estática enumera incompatibilidades explícitas de las rutas legado identificadas y no garantiza detectar nombres de columna construidos dinámicamente.

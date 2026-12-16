@@ -31,10 +31,17 @@ Todo agente que opere en este repositorio debe ceñirse estrictamente al nivel d
 | **N2** | Integración controlada (Git: push y PR) | Commits en rama dedicada (`feature/*`, `fix/*`, `chore/*`), **`git push`** de la rama al remoto y **apertura/actualización de Pull Request** hacia `main`, esperando a que los checks de CI (`.github/workflows/ci.yml` y `.github/workflows/supabase-migrations.yml` cuando aplique) pasen en verde. | **No fusiona (`merge`) a `main`** y no ejecuta ninguna operación de nivel N3. |
 | **N3** | Operaciones críticas / Producción | **Merge a `main`**, **migraciones remotas** (`apply_migration` en `wfohhnghckeddzcmshbe`), **despliegue/promoción/rollback a producción** en Vercel, **variables de entorno** (creación, edición o borrado), creación/pausa/eliminación de proyectos o ramas cloud, y **publicaciones** (editoriales y canales externos). | Prohibido sin ticket específico, aprobación humana explícita, validación N1 completa, PR con CI verde (N2) y plan de rollback. |
 
+### Reglas obligatorias para cada tarea
+
+6. Todo trabajo debe tener un ticket explícito y un nivel N0, N1, N2 o N3. Si falta cualquiera de los dos, aplica N0 y solicita aclaración antes de acciones de escritura.
+7. Está prohibido leer archivos `.env*`, pedir credenciales o copiar secretos. Usa únicamente nombres de variables y valores ficticios en pruebas y documentación.
+8. Quien implementa un cambio no realiza su revisión independiente; la revisión corresponde a otra persona o agente.
+9. Ejecuta **todas las suites activas** indicadas en `supabase/README.md`; no asumas que una cantidad fija sigue vigente.
+
 ### Reglas transversales e invariantes de seguridad
 
 1. **Bloques autogenerados de Next.js:** no eliminar ni alterar los bloques `BEGIN/END:nextjs-agent-rules` y `BEGIN/END:nextjs-agent-upgrade`. Mantener `AGENTS.md` versionado en Git para evitar archivos sin seguimiento generados por `next dev`.
 2. **Recordatorios de upgrade (`nextjs-agent-upgrade`):** tratarlos como **N0 informativo** (reportar el aviso al usuario). No actualizar `next` ni otras dependencias sin autorización explícita en un ticket N1/N2.
 3. **Secretos y datos de negocio:** nunca leer ni exponer datos de negocio en auditorías ni copiar secretos (`.env.local`, `SUPABASE_SERVICE_ROLE_KEY`, tokens, credenciales) en informes, logs, commits o PRs.
 4. **Fronteras de seguridad de la aplicación:** prohibido importar `@/lib/supabase/admin` en código cliente o exponer `service_role` en variables `NEXT_PUBLIC_*`. Toda tabla en `public` debe mantener RLS activa con políticas explícitas (sin políticas `FOR ALL`).
-5. **Validación local obligatoria de migraciones:** antes de cualquier aplicación remota (N3), toda migración en `supabase/migrations/` debe validarse en un worktree contra Supabase local ejecutando `supabase db reset`, las 10 suites SQL activas en `HEAD` y `supabase/tests/us020_concurrency_2session.mjs`.
+5. **Validación local obligatoria de migraciones:** antes de cualquier aplicación remota (N3), toda migración en `supabase/migrations/` debe validarse en un worktree contra Supabase local ejecutando `supabase db reset`, todas las suites SQL activas en `HEAD` y `supabase/tests/us020_concurrency_2session.mjs`.

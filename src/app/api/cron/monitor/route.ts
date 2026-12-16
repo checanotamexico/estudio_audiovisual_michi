@@ -4,8 +4,12 @@ import { sendEmailReport, sendUrgentWhatsApp } from "@/lib/notifications/alerts"
 
 export async function GET(request: Request) {
   // Proteger endpoint con secreto de Cron
+  const expectedSecret = process.env.CRON_SECRET?.trim();
+  if (!expectedSecret) {
+    return NextResponse.json({ error: "Cron no configurado (CRON_SECRET ausente)." }, { status: 503 });
+  }
   const authHeader = request.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (authHeader !== `Bearer ${expectedSecret}`) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 

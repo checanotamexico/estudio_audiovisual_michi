@@ -1,78 +1,133 @@
 import "server-only";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { getSignedR2Url } from "@/lib/r2";
 
-const CHANNEL_PRIORITY = ["web", "facebook", "tiktok", "youtube", "instagram"] as const;
+export interface ChannelPublishConfirmation {
+  externalPostId: string;
+  externalUrl?: string;
+}
 
-export async function executeAuthorizedDistribution(episodeId: string) {
-  const supabase = await createSupabaseServerClient();
+export type ChannelPublisher = (input: {
+  platform: string;
+  deliverableVersionId: string;
+  idempotencyKey: string;
+  publicWebBaseUrl?: string;
+}) => Promise<ChannelPublishConfirmation>;
 
-  // 1. Verificar bloqueo editorial estricto
-  const { data: episode } = await supabase
-    .from("episodes")
-    .select("id, status, final_approved_by, final_video_r2_key, title")
-    .eq("id", episodeId)
-    .single();
+export function areAllPublicationsConfirmed(
+  publications: Array<{ status: string; external_post_id: string | null }>,
+): boolean {
+  return publications.length > 0 && publications.every(
+    (publication) => publication.status === "published" && Boolean(publication.external_post_id),
+  );
+}
 
-  if (!episode || episode.status !== "aprobado" || !episode.final_approved_by) {
-    throw new Error("Bloqueo de seguridad: el episodio no cuenta con aprobación final vigente.");
+/**
+ * Dispatches authorized publications only through a configured channel adapter.
+ * A database row is marked published only after the adapter returns the remote
+ * post ID; editions become published only after every publication is confirmed.
+ */
+export async function executeAuthorizedDistribution(
+  editionId: string,
+  publishToChannel?: ChannelPublisher,
+) {
+  if (!publishToChannel) {
+    throw new Error("No hay adaptador de publicación de canal configurado.");
   }
 
-  // 2. Obtener publicaciones autorizadas ordenadas por prioridad
-  const { data: pubs } = await supabase
+  const supabase = await createSupabaseServerClient();
+  const { data: edition, error: editionError } = await supabase
+    .from("editions")
+    .select("id, status, approved_final_version_id")
+    .eq("id", editionId)
+    .single();
+  if (editionError || !edition || edition.status !== "approved" || !edition.approved_final_version_id) {
+    throw new Error("El episodio/edición no tiene aprobación final vigente.");
+  }
+
+  const { data: pubs, error: publicationsError } = await supabase
     .from("publications")
-    .select("*")
-    .eq("episode_id", episodeId)
-    .in("status", ["autorizada", "reintento"]);
+    .select("id, deliverable_version_id, target_id, idempotency_key, status, external_post_id, publication_targets!inner(platform, integration_stage, is_active), deliverable_versions!inner(edition_id)")
+    .eq("deliverable_version_id", edition.approved_final_version_id)
+    .eq("deliverable_versions.edition_id", edition.id)
+    .in("status", ["authorized", "retrying"]);
+  if (publicationsError) throw new Error(`No se pudieron cargar los envíos autorizados: ${publicationsError.message}`);
 
-  const orderedPubs = (pubs ?? []).sort(
-    (a, b) => CHANNEL_PRIORITY.indexOf(a.channel) - CHANNEL_PRIORITY.indexOf(b.channel)
-  );
-
-  for (const pub of orderedPubs) {
-    // Idempotencia: si ya tiene remote_post_id, saltar
-    if (pub.remote_post_id) continue;
+  let failed = false;
+  for (const publication of pubs ?? []) {
+    if (publication.external_post_id) continue;
+    const target = publication.publication_targets as unknown as {
+      platform: string;
+      integration_stage: string;
+      is_active: boolean;
+    };
 
     try {
-      await supabase.from("publications").update({ status: "envio" }).eq("id", pub.id);
-
-      if (pub.channel === "web") {
-        // Publicación directa en portal web propio
-        const publicUrl = `https://vercel.app{episode.id}`;
-        await supabase.from("publications").update({
-          status: "publicada",
-          remote_post_id: `web-${episode.id}`,
-          remote_url: publicUrl,
-          published_at: new Date().toISOString(),
-        }).eq("id", pub.id);
-      } else if (pub.channel === "youtube" && pub.delivery_mode === "api") {
-        // Aquí se invoca YouTube Data API v3 (videos.insert con OAuth refresh token)
-        // Por ahora dejamos preparado el registro de envío exitoso tras conectar OAuth
-        const signedVideo = await getSignedR2Url(episode.final_video_r2_key, 3600);
-        // TODO: Conectar stream de signedVideo a youtube.videos.insert
-        await supabase.from("publications").update({
-          status: "publicada",
-          remote_post_id: `yt-pending-oauth-${episode.id}`,
-          error_log: "Listo para OAuth YouTube Data API",
-          published_at: new Date().toISOString(),
-        }).eq("id", pub.id);
-      } else {
-        // Modo Híbrido (manual_package): deja el enlace firmado listo para descarga en 1 clic
-        const downloadUrl = await getSignedR2Url(episode.final_video_r2_key, 86400);
-        await supabase.from("publications").update({
-          status: "preparada",
-          delivery_mode: "manual_package",
-          remote_url: downloadUrl,
-        }).eq("id", pub.id);
+      if (!target.is_active || target.integration_stage !== "production") {
+        throw new Error(`El canal ${target.platform} no está habilitado para producción.`);
       }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Error desconocido en publicación";
-      await supabase.from("publications").update({
-        status: "error",
-        error_log: message,
-      }).eq("id", pub.id);
+      const confirmation = await publishToChannel({
+        platform: target.platform,
+        deliverableVersionId: publication.deliverable_version_id,
+        idempotencyKey: publication.idempotency_key,
+        ...(target.platform === "web"
+          ? { publicWebBaseUrl: requirePublicWebBaseUrl() }
+          : {}),
+      });
+      if (!confirmation?.externalPostId?.trim()) {
+        throw new Error(`El canal ${target.platform} no confirmó un identificador remoto.`);
+      }
+
+      const { error } = await supabase
+        .from("publications")
+        .update({
+          status: "published",
+          external_post_id: confirmation.externalPostId,
+          external_url: confirmation.externalUrl ?? null,
+          published_at: new Date().toISOString(),
+        })
+        .eq("id", publication.id);
+      if (error) throw new Error(`No se pudo guardar la confirmación de ${target.platform}: ${error.message}`);
+    } catch (error) {
+      failed = true;
+      const message = error instanceof Error ? error.message : "Error desconocido al publicar.";
+      const { error: updateError } = await supabase
+        .from("publications")
+        .update({ status: "error", last_error: message })
+        .eq("id", publication.id);
+      if (updateError) throw new Error(`Falló el envío y no se pudo registrar el error: ${updateError.message}`);
     }
   }
 
-  await supabase.from("episodes").update({ status: "publicado" }).eq("id", episodeId);
+  const { data: allPublications, error: allError } = await supabase
+    .from("publications")
+    .select("id, status, external_post_id")
+    .eq("deliverable_version_id", edition.approved_final_version_id);
+  if (allError) throw new Error(`No se pudo confirmar el estado de todos los canales: ${allError.message}`);
+
+  const allConfirmed = areAllPublicationsConfirmed(allPublications ?? []);
+  if (failed || !allConfirmed) {
+    await supabase.from("editions").update({ status: "partial_publication" }).eq("id", edition.id);
+    throw new Error("La edición no se marcó como publicada: uno o más canales fallaron o carecen de confirmación remota.");
+  }
+
+  const { error: updateEditionError } = await supabase
+    .from("editions")
+    .update({ status: "published" })
+    .eq("id", edition.id);
+  if (updateEditionError) throw new Error(`Los canales confirmaron, pero no se pudo actualizar la edición: ${updateEditionError.message}`);
+}
+
+function requirePublicWebBaseUrl(): string {
+  const value = process.env.PUBLIC_WEB_BASE_URL?.trim();
+  if (!value) throw new Error("Falta la variable obligatoria PUBLIC_WEB_BASE_URL.");
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("PUBLIC_WEB_BASE_URL debe ser una URL HTTPS válida.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("PUBLIC_WEB_BASE_URL debe usar HTTPS.");
+  }
+  return parsed.origin;
 }

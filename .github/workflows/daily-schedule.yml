@@ -1,0 +1,50 @@
+name: Reloj Operativo Diario — El Michinoticiero
+
+on:
+  schedule:
+    # Horarios UTC; validar el cambio estacional de America/Mexico_City.
+    - cron: "0 9 * * *"
+    - cron: "45 12 * * *"
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Tarea a ejecutar
+        required: true
+        type: choice
+        options: [news_research, morning_check, daily_summary]
+
+jobs:
+  execute-scheduled-task:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validar configuración obligatoria del scheduler
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          : "${APP_BASE_URL:?Configura el secreto APP_BASE_URL con el origen público de la app}"
+          : "${CRON_SECRET:?Configura el secreto CRON_SECRET}"
+          case "$APP_BASE_URL" in https://*) ;; *) echo "APP_BASE_URL debe usar HTTPS" >&2; exit 1 ;; esac
+
+      - name: Ejecutar investigación editorial
+        if: github.event.schedule == '0 9 * * *' || github.event.inputs.task == 'news_research'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 120 -X POST "${APP_BASE_URL%/}/api/cron/news-research" -H "Authorization: Bearer ${CRON_SECRET}" -H "Content-Type: application/json" --data '{}'
+
+      - name: Ejecutar verificación matutina
+        if: github.event.schedule == '45 12 * * *' || github.event.inputs.task == 'morning_check'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 60 "${APP_BASE_URL%/}/api/cron/monitor?mode=morning_check" -H "Authorization: Bearer ${CRON_SECRET}"
+
+      - name: Ejecutar resumen diario
+        if: github.event.schedule == '0 2 * * *' || github.event.inputs.task == 'daily_summary'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 60 "${APP_BASE_URL%/}/api/cron/monitor?mode=daily_summary" -H "Authorization: Bearer ${CRON_SECRET}"
