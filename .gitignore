@@ -15,3 +15,5 @@ supabase/.branches/
 *.log
 # TypeScript build cache
 *.tsbuildinfo
+
+~$*
