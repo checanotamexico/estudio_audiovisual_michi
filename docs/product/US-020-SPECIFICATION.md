@@ -1,15 +1,15 @@
-# Especificación Técnica y Funcional — US-020: Guiones y Rundown Editorial (v7.0 Consolidada — AG-020-07)
+# Especificación Técnica y Funcional — US-020: Guiones y Rundown Editorial (v7.2 — AG-020-REG)
 
-**Versión documental:** v7.1 (Cierre de implementación US-020, base v7.0 AG-020-07)  
-**Fecha:** 2026-12-15  
+**Versión documental:** v7.2 (Regularización AG-020-REG, base v7.1)<br>
+**Fecha:** 2026-12-16<br>
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Historia:** US-020 — Guiones y rundown editorial  
 **Ruta en repositorio:** `docs/product/US-020-SPECIFICATION.md`  
 **Base de diseño original:** `be34c59e44ea69317723413f867e4ccb512ccd57` · **Integración núcleo (PR #36):** `9e972d55f86124e49a396b5929873d7c0a3898ab` · **Remoto Supabase (`wfohhnghckeddzcmshbe`):** `0001`–`0020` alineadas  
 **Documentos hermanos sincronizados:**  
-- `docs/product/US-020-ACCEPTANCE-TESTS.md` (v7.1 — 158 IDs únicos: 150 cierre US-020 + 1 Cross-Story + 7 diferidos a US-021/US-022+)  
-- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.1 — `0020` implementada y aplicada; Sección 9 diferida a US-021/US-022+)  
-**Estado:** **Implementada y validada (cierre integral US-020)** — incluye migración `0020_scripts_and_rundown_editorial.sql` (0 tablas nuevas, 47 totales), 8 endpoints `/api/admin/editions/**` (incluyendo borrador determinista `cost_usd = 0`), taller administrativo interactivo (`/admin/guiones` y `/admin/guiones/[code]`) y suites automatizadas en verde. Las capacidades de persistencia durable de snapshots y ejecución de cápsulas permanecen diferidas a **US-021 / US-022+**, y `storageIsProductive = false` sigue vigente hasta el ADR de Object Storage (`PEND-20-04`).
+- `docs/product/US-020-ACCEPTANCE-TESTS.md` (v7.2 — matriz de 158 IDs y estado técnico regularizado)
+- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.2 — `0020` implementada; Sección 9 diferida a US-021/US-022+)
+**Estado:** **US-020 implementada y validada localmente para el alcance de cierre**. La validación CI ahora se ejecuta en todo PR mediante el workflow de migraciones. Auditoría independiente: ticket **AG-020-AUD**, ejecutada por **Codex**; regularización y cobertura automatizada: **AG-020-REG**. **H-16, H-17 y H-19: cerrados en diseño; su implementación es requisito de entrada de US-021/US-022+. H-18: cerrado con reserva**, porque la persistencia durable del handoff y su revalidación al persistir pertenecen a US-021. La migración 0020 conserva 47 tablas; `storageIsProductive = false` sigue vigente hasta el ADR de Object Storage (`PEND-20-04`).
 
 ### Historial de cambios documentales
 
@@ -23,6 +23,7 @@
 | v6.0 | AG-020-06 | 2026-12-14 | Integridad del handoff H-16 a H-19: identidad/unicidad de snapshots, invalidación transaccional, contrato multicapa de `sources[].excerpt` y 6 puntos de control. |
 | v7.0 | AG-020-07 | 2026-12-15 | Cierre documental bloques A–F: privilegios efectivos (`proacl`/`PUBLIC`/herencia), `P0002` vs `23503`, garantía MVCC CTE único en PG 17, `UNIQUE NULLS NOT DISTINCT`, orden uniforme de locks y partición 1:1 de 158 IDs. |
 | **v7.1** | **US-020 Cierre** | **2026-12-15** | **Implementación y cierre operativo de US-020:** migración `0020_scripts_and_rundown_editorial.sql` integrada (PR #36) y aplicada en remoto (`wfohhnghckeddzcmshbe`), UI interactiva `/admin/guiones` + `/admin/guiones/[code]` y endpoint determinista `POST /api/admin/editions/[code]/scripts/draft`. |
+| **v7.2** | **AG-020-REG** | **2026-12-16** | Regularización de pruebas locales, clasificación explícita H-16..H-19, matriz ejecutable de 158 IDs y sincronización de decisiones/pendientes tras auditoría independiente AG-020-AUD (Codex). |
 
 ---
 
@@ -60,16 +61,16 @@ US-020 especifica el módulo operativo de **ediciones, escaleta editorial (rundo
 
 | ID | Decisión | Estado | Justificación y criterio clave |
 |---|---|---|---|
-| **DEC-020-01** | **0 tablas nuevas en US-020 (47 tablas)** + `rundown_segments.coverage_section_key` (H-09) + 4 RPCs definitivas con `REVOKE INSERT/UPDATE/DELETE` directo en `rundown_segments` (AG-03-01, F-07, H-15) | Propuesta pendiente de aprobación | Reutiliza el esquema existente, persiste sección US-013 antes del guion y elimina inversión de locks `40P01` para roles de aplicación. |
-| **DEC-020-02** | **Duración exacta de 900 s en `daily_regular` al aprobar + bloqueo de `editions.target_duration_sec` tras aprobar escaleta (F-05)** | Propuesta pendiente de aprobación | Impide mutar `target_duration_sec` a `600` manteniendo aprobada una escaleta de `900 s` (`42501` hasta revocar `edition_rundown`). |
+| **DEC-020-01** | **0 tablas nuevas en US-020 (47 tablas)** + `rundown_segments.coverage_section_key` (H-09) + 4 RPCs definitivas con `REVOKE INSERT/UPDATE/DELETE` directo en `rundown_segments` (AG-03-01, F-07, H-15) | Implementada en 0020; verificada localmente | Reutiliza el esquema existente, persiste sección US-013 antes del guion y elimina inversión de locks `40P01` para roles de aplicación. |
+| **DEC-020-02** | **Duración exacta de 900 s en `daily_regular` al aprobar + bloqueo de `editions.target_duration_sec` tras aprobar escaleta (F-05)** | Implementada en 0020; verificada localmente | Impide mutar `target_duration_sec` a `600` manteniendo aprobada una escaleta de `900 s` (`42501` hasta revocar `edition_rundown`). |
 | **DEC-020-03** | **8/8 personajes `CAT-01..CAT-08` con DOC-06 4/4 en `daily_regular`** | Regla PRD confirmada | Revalidado en aprobación y en construcción del handoff. |
 | **DEC-020-04** | **`CAT-01` abre (`pos=1`) y cierra (`pos=N`) toda edición** | Regla PRD confirmada (endurecimiento SQL propuesto) | Verificado en `validate_edition_rundown_roster()` y `reorder_edition_rundown_segments()`. |
-| **DEC-020-05** | **Separación `fact`/`statement`/`context`/`opinion` + `sources[].excerpt` en `ScriptBodyV1` (F-01, H-10)** | Propuesta pendiente de aprobación | Cierra la inconsistencia de `statementBasis = "source_excerpt"` exigiendo `sources[].excerpt` hidratado/validado contra `editorial_dossier_sources.excerpt` (`0013:192`). |
-| **DEC-020-06** | **Versionado inmutable concurrente-seguro (`create_next_script_version`) y aprobaciones por ID, versión y SHA-256** | Propuesta pendiente de aprobación | Previene pérdida de actualizaciones, duplicación y aprobación de versiones `superseded`. |
-| **DEC-020-07** | **US-008 exclusivo preservando permisos compartidos (H-08) y modelo de seguridad explícito ACL / `BYPASSRLS` / RLS / Triggers (AG-03-02, H-14)** | Propuesta pendiente de aprobación | Protege a US-007, US-008 y US-018; separa `SEC-20-05A` (ACL) de `SEC-20-05B` (triggers) y nunca atribuye a RLS restricciones sobre `service_role`. |
-| **DEC-020-08** | **Frontera US-020 / US-021 / US-022+ para integridad, persistencia, invalidación y fencing del handoff (AG-03-03, H-16..H-19, Bloques C–E)** | Propuesta pendiente de aprobación | US-020 construye y valida `EditionScriptHandoffV1` en un único snapshot MVCC bajo PG 17 `READ COMMITTED` (`get_edition_handoff_consistent_snapshot` `STABLE` con CTE único + validación multicapa `sources[].excerpt`, H-18); US-021 (fuera de cierre de US-020) persiste vía endpoint SSR + RPC `persist_edition_handoff_snapshot()` (`authenticated`) en `edition_handoff_snapshots` con **`UNIQUE NULLS NOT DISTINCT`** (eliminando UUID cero) + FK compuesta `(active_handoff_snapshot_id, id)` + guarda anti-invalidado, invalida atómicamente vía `invalidate_active_edition_handoff_snapshot()` bajo orden uniforme de locks y aplica fencing token + lease + 6 puntos de control `editions FOR SHARE` repartidos entre US-021 y US-022+. |
-| **DEC-020-09** | **Generación asistida determinista, sin dependencia obligatoria de LLM externo** | Propuesta pendiente de aprobación | Opera con `cost_usd = 0`; cualquier futuro LLM pasa por los mismos validadores Zod anti-invención. |
-| **DEC-020-10** | **Renderizado, TTS y publicación fuera de US-020 + hashing neutral en `src/lib/crypto/hash.ts` (H-12)** | Propuesta pendiente de aprobación | Desacopla hashing de `local-adapter.ts` y mantiene US-020 sin efectos colaterales sobre producción/publicación. |
+| **DEC-020-05** | **Separación `fact`/`statement`/`context`/`opinion` + `sources[].excerpt` en `ScriptBodyV1` (F-01, H-10)** | Implementada en 0020 y validadores; verificada localmente | Cierra la inconsistencia de `statementBasis = "source_excerpt"` exigiendo `sources[].excerpt` hidratado/validado contra `editorial_dossier_sources.excerpt` (`0013:192`). |
+| **DEC-020-06** | **Versionado inmutable concurrente-seguro (`create_next_script_version`) y aprobaciones por ID, versión y SHA-256** | Implementada en 0020; verificada localmente | Previene pérdida de actualizaciones, duplicación y aprobación de versiones `superseded`. |
+| **DEC-020-07** | **US-008 exclusivo preservando permisos compartidos (H-08) y modelo de seguridad explícito ACL / `BYPASSRLS` / RLS / Triggers (AG-03-02, H-14)** | Implementada en 0020; verificada localmente | Protege a US-007, US-008 y US-018; separa `SEC-20-05A` (ACL) de `SEC-20-05B` (triggers) y nunca atribuye a RLS restricciones sobre `service_role`. |
+| **DEC-020-08** | **Frontera US-020 / US-021 / US-022+ para integridad, persistencia, invalidación y fencing del handoff (AG-03-03, H-16..H-19, Bloques C–E)** | Diseño cerrado; persistencia, invalidación y fencing son requisitos de entrada de US-021/US-022+ | H-16, H-17 y H-19 están cerrados en diseño y diferidos en implementación. H-18 está cerrado con reserva: US-020 valida el handoff de lectura y sus extractos; US-021 debe revalidar al persistir. |
+| **DEC-020-09** | **Generación asistida determinista, sin dependencia obligatoria de LLM externo** | Implementada en el borrador determinista; verificada localmente | Opera con `cost_usd = 0`; cualquier futuro LLM pasa por los mismos validadores Zod anti-invención. |
+| **DEC-020-10** | **Renderizado, TTS y publicación fuera de US-020 + hashing neutral en `src/lib/crypto/hash.ts` (H-12)** | Hashing implementado; renderizado/TTS/publicación diferidos | Desacopla hashing de `local-adapter.ts` y mantiene US-020 sin efectos colaterales sobre producción/publicación. |
 
 ---
 
@@ -404,8 +405,8 @@ Para cerrar **US-020** (cuando se autorice su implementación), se exige **exclu
 
 | ID | Decisión pendiente | Recomendación consolidada | Estado |
 |---|---|---|---|
-| **PEND-20-01** | Política de concurrencia de `rundown_segments` (AG-03-01, F-07, H-15): aprobar Alternativa A (4 RPCs definitivas + `REVOKE INSERT/UPDATE/DELETE` directo + ajuste de 3 fixtures SQL históricos). | **Alternativa A**. | Pendiente de aprobación |
-| **PEND-20-02** | Arquitectura de persistencia, invalidación, fencing/lease y 6 puntos de control del handoff en **US-021 / US-022+** (AG-03-03, H-16..H-19, Bloques D–E): aprobar `edition_handoff_snapshots` (`UNIQUE NULLS NOT DISTINCT`), FK compuesta `editions (active_handoff_snapshot_id, id)`, `edition_handoff_snapshot_invalidations`, fencing/lease en `production_jobs`, `persist_edition_handoff_snapshot()`, `invalidate_active_edition_handoff_snapshot()` y los 6 puntos de control `editions FOR SHARE`. | **Opción B diferida a US-021 / US-022+** (mantiene US-020 en 47 tablas). | Pendiente de aprobación |
-| **PEND-20-03** | Alcance de la futura migración `0020` (`US-020-SQL-CHANGE-PROPOSAL.md`) y verificación de consumidores externos fuera del repo antes de despliegue remoto (H-08). | Aprobar `0020` tras auditoría independiente de v7.0. | Pendiente de aprobación |
+| **PEND-20-01** | Política de concurrencia de `rundown_segments` (AG-03-01, F-07, H-15): aprobar Alternativa A (4 RPCs definitivas + `REVOKE INSERT/UPDATE/DELETE` directo + ajuste de 3 fixtures SQL históricos). | **Alternativa A implementada en 0020 y verificada localmente.** | Cerrado |
+| **PEND-20-02** | Arquitectura de persistencia, invalidación, fencing/lease y 6 puntos de control del handoff en **US-021 / US-022+** (AG-03-03, H-16..H-19, Bloques D–E): `edition_handoff_snapshots`, `UNIQUE NULLS NOT DISTINCT`, FK compuesta, invalidaciones, fencing/lease y puntos de control. | Diseño cerrado; la implementación es requisito de entrada de US-021/US-022+ (H-16/H-17/H-19 cerrados en diseño; H-18 cerrado con reserva). | Cerrado en diseño / diferido |
+| **PEND-20-03** | Alcance de `0020` y verificación de consumidores externos fuera del repositorio antes de cualquier cambio remoto (H-08). | `0020` implementada en el alcance US-020; la verificación de consumidores externos queda como requisito operativo previo a un despliegue futuro. | Cerrado para US-020; validación externa pendiente |
 | **PEND-20-04** | ADR de Object Storage productivo (Opción B local vigente desde Fase 3 Bloque 1). | Mantener `storageIsProductive = false` hasta ADR aprobado. | Pendiente de producto |
-| **PEND-20-05** | Autorización formal para iniciar implementación de US-020. | Solo tras auditoría independiente de ChatGPT sobre v7.0 (AG-020-07). | **NO autorizada** |
+| **PEND-20-05** | Autorización formal para iniciar implementación de US-020. | Implementación local y regularización autorizadas por AG-020-REG (N1/N2); no autoriza operaciones N3. | Cerrado para N1/N2 |

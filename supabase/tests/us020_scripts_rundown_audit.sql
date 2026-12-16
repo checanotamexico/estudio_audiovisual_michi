@@ -13,6 +13,27 @@
 
 BEGIN;
 
+CREATE FUNCTION pg_temp.assert_non_admin_rpc_rejected(p_rpc_name text, p_sql text)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_message text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+    RAISE EXCEPTION 'SEC-20-NONADMIN FALLO: % devolvió normalmente.', p_rpc_name;
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    IF v_message ILIKE '%permission denied%' THEN
+      RAISE EXCEPTION 'SEC-20-NONADMIN FALLO: % se bloqueó por ACL, no por identidad: %', p_rpc_name, v_message;
+    END IF;
+    RAISE NOTICE 'SEC-20-NONADMIN PASS: % rechazó identidad (SQLSTATE 42501).', p_rpc_name;
+  END;
+END;
+$$;
+GRANT EXECUTE ON FUNCTION pg_temp.assert_non_admin_rpc_rejected(text, text) TO authenticated;
+
 CREATE TEMP TABLE _us020_ctx (k text PRIMARY KEY, v text);
 GRANT ALL ON TABLE _us020_ctx TO authenticated, service_role;
 
@@ -465,6 +486,39 @@ BEGIN
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'SEC-20-02 FALLO: authenticated sin perfil vio % filas en rundown_segments.', v_cnt;
   END IF;
+  -- A-1: todas las RPC concedidas a authenticated deben validar identidad real.
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'record_editorial_decision',
+    format('SELECT public.record_editorial_decision(%L::text, %L::uuid, %L::text)', 'edition_rundown', v_ed_sec, 'approved')
+  );
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'revoke_editorial_approval',
+    format('SELECT public.revoke_editorial_approval(%L::uuid, %L::text)', v_seg_sec.id, 'non-admin probe')
+  );
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'create_edition_rundown_segment',
+    format('SELECT public.create_edition_rundown_segment(%L::uuid, 2, %L::text, %L::text, %L::uuid, 60, %L::text, NULL::text, NULL::uuid, NULL::uuid, %L::text)', v_ed_sec, 'section', 'nacional', v_cv_cat01, 'institutional', 'non-admin probe')
+  );
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'update_edition_rundown_segment',
+    format('SELECT public.update_edition_rundown_segment(%L::uuid, %L::uuid, %L::timestamptz, %L::text, %L::text, %L::uuid, 60, %L::text, NULL::text, NULL::uuid, NULL::uuid, %L::text)', v_ed_sec, v_seg_sec.id, v_seg_sec.updated_at, 'opening', 'apertura', v_cv_cat01, 'institutional', 'non-admin probe')
+  );
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'delete_edition_rundown_segment',
+    format('SELECT public.delete_edition_rundown_segment(%L::uuid, %L::uuid)', v_ed_sec, v_seg_sec.id)
+  );
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'reorder_edition_rundown_segments',
+    format('SELECT * FROM public.reorder_edition_rundown_segments(%L::uuid, ARRAY[%L::uuid])', v_ed_sec, v_seg_sec.id)
+  );
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'get_edition_handoff_consistent_snapshot',
+    format('SELECT public.get_edition_handoff_consistent_snapshot(%L::uuid)', v_ed_sec)
+  );
+  PERFORM pg_temp.assert_non_admin_rpc_rejected(
+    'create_next_script_version',
+    format('SELECT public.create_next_script_version(%L::uuid, NULL::uuid, %L::jsonb, %L::text, NULL::uuid)', v_ed_sec, '{}'::text, repeat('a', 64))
+  );
   BEGIN
     DELETE FROM public.rundown_segments WHERE id = v_seg_sec.id;
     RAISE EXCEPTION 'SEC-20-14 FALLO: authenticated sin perfil eliminó directo.';
@@ -648,6 +702,7 @@ DECLARE
   v_sha2 text := repeat('2', 64);
   v_sha3 text := repeat('3', 64);
   v_code text;
+  v_constraint_name text;
   v_cap_id uuid;
   v_gate text;
   v_lstatus text;
@@ -913,6 +968,41 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'HAND-20-10 FALLO: identidades de aprobadores B y C no preservadas en snapshot.';
   END IF;
+
+  -- HAND-20-18a: el CHECK de origen rechaza excerpt vacío.
+  EXECUTE 'RESET ROLE';
+  BEGIN
+    INSERT INTO public.editorial_dossier_sources (dossier_id, news_item_id, source_name, source_type, excerpt, recorded_by_admin_id)
+    VALUES ((SELECT v::uuid FROM _us020_ctx WHERE k = 'dossier_ok'), v_news_ok, 'Fuente vacía', 'official', '   ', v_admin_c_id);
+    RAISE EXCEPTION 'HAND-20-18a FALLO: CHECK permitió excerpt vacío.';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS v_constraint_name = CONSTRAINT_NAME;
+    IF v_constraint_name <> 'editorial_dossier_sources_excerpt_check' THEN
+      RAISE EXCEPTION 'HAND-20-18a FALLO: CHECK inesperado (%).', v_constraint_name;
+    END IF;
+  END;
+
+  -- HAND-20-18b: relajar el CHECK solo dentro de esta suite transaccional,
+  -- forzar excerpt inválido y comprobar que la RPC lo rechaza por contenido.
+  EXECUTE 'ALTER TABLE public.editorial_dossier_sources DROP CONSTRAINT editorial_dossier_sources_excerpt_check';
+  UPDATE public.editorial_dossier_sources SET excerpt = '   '
+  WHERE id = (SELECT v::uuid FROM _us020_ctx WHERE k = 'dos_src_ok');
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    PERFORM public.get_edition_handoff_consistent_snapshot(v_ed_daily);
+    RAISE EXCEPTION 'HAND-20-18b FALLO: RPC devolvió snapshot con excerpt vacío.';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM NOT ILIKE '%INCOMPLETE_SOURCE_EXCERPT%' THEN
+      RAISE EXCEPTION 'HAND-20-18b SQLSTATE 23514 con mensaje inesperado: %', SQLERRM;
+    END IF;
+    RAISE NOTICE 'HAND-20-18b PASS: RPC rechazó INCOMPLETE_SOURCE_EXCERPT (23514).';
+  END;
+  EXECUTE 'RESET ROLE';
+  UPDATE public.editorial_dossier_sources
+  SET excerpt = 'El gobierno estatal confirmó una inversión de 420 millones de pesos en nuevas unidades.'
+  WHERE id = (SELECT v::uuid FROM _us020_ctx WHERE k = 'dos_src_ok');
+  EXECUTE 'ALTER TABLE public.editorial_dossier_sources ADD CONSTRAINT editorial_dossier_sources_excerpt_check CHECK (length(trim(excerpt)) > 0)';
+  EXECUTE 'SET LOCAL ROLE authenticated';
 
   -- APP-20-06 (R-02): revocar script_version revierte approval_gate y lifecycle_status='awaiting_approval'.
   PERFORM public.revoke_editorial_approval(v_app_sv.id, 'Ajuste editorial v1');
