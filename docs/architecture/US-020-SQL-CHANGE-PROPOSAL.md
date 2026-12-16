@@ -1,7 +1,7 @@
-# Propuesta Técnica de Cambios SQL — US-020: Guiones y Rundown Editorial (v7.0 Consolidada — AG-020-07)
+# Propuesta Técnica de Cambios SQL — US-020: Guiones y Rundown Editorial (v7.2 — AG-020-REG)
 
-**Versión documental:** v7.1 (Migración `0020` implementada y aplicada; base v7.0 AG-020-07)  
-**Fecha:** 2026-12-15  
+**Versión documental:** v7.2 (Regularización AG-020-REG, base v7.1)<br>
+**Fecha:** 2026-12-16<br>
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Historia:** US-020 — Guiones y rundown editorial  
 **Ruta en repositorio:** `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md`  
@@ -16,6 +16,8 @@
 > - El alcance de **US-020** (Secciones 1 a 8) fue autorizado, implementado en `supabase/migrations/0020_scripts_and_rundown_editorial.sql` (PR #36), validado en PostgreSQL 17 local (`us020_scripts_rundown_audit.sql`, `us020_concurrency_2session.mjs` 23/23 PASS con 0 *deadlocks*, y regresión `us006_rls_security_audit.sql`) y aplicado con autorización expresa en Supabase remoto (`wfohhnghckeddzcmshbe`, `0001`–`0020` 100% alineadas).  
 > - **NO** se modificaron migraciones históricas (`0001`–`0019`) ni se crearon tablas nuevas dentro de US-020 (**47 tablas totales**).  
 > - La **Sección 9** (`edition_handoff_snapshots`, `edition_handoff_snapshot_invalidations`, `active_handoff_snapshot_id` con FK compuesta y protocolo de fencing/lease) permanece exclusivamente como **propuesta arquitectónica diferida a futuras migraciones de US-021 y US-022+**.
+> - Auditoría independiente **AG-020-AUD (Codex)**: **H-16, H-17 y H-19 cerrados en diseño; implementación requerida como entrada de US-021/US-022+. H-18 cerrado con reserva** por la revalidación que deberá efectuar la persistencia futura de US-021.
+> - AG-020-REG añade negativos de identidad para las ocho RPC, una prueba SQL real de la guarda de excerpt, runner formal de las suites activas y CI de PostgreSQL local sin filtro por rutas. No se cambió la migración ni el esquema.
 
 ### Historial de cambios documentales
 
@@ -28,6 +30,7 @@
 | v5.0 | AG-020-05 | 2026-12-14 | Conciliación H-13/H-14/H-15: modelo explícito `BYPASSRLS`/ACL/RLS/`SECURITY DEFINER`/SSR, firma de `persist_edition_handoff_snapshot` y subsecciones `8.1`/`8.2`. |
 | v6.0 | AG-020-06 | 2026-12-14 | Integridad del handoff H-16 a H-19: identidad de snapshots, invalidación transaccional, contrato multicapa de `sources[].excerpt` y 6 puntos de control. |
 | **v7.0** | **AG-020-07** | **2026-12-15** | **Cierre documental bloques A–F:** auditoría de privilegios efectivos (`proacl`/`PUBLIC`/herencia) e identidad real del principal (`0012:19-66,89-112`); `SQLSTATE P0002` vs `23503` y separación `NULL`/vacío/0 segmentos en `reorder`; mecanismo MVCC de consulta CTE única en PG 17 `READ COMMITTED`; eliminación de UUID cero mediante `UNIQUE NULLS NOT DISTINCT` + FK compuesta `(active_handoff_snapshot_id, id)` + validación anti-invalidado; orden uniforme de locks y protocolo de fencing token + lease + reconocimiento para workers obsoletos. |
+| **v7.2** | **AG-020-REG** | **2026-12-16** | Regularización de verificación local, clasificación de H-16..H-19 y sincronización documental tras auditoría independiente AG-020-AUD (Codex). |
 
 ---
 
