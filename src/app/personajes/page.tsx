@@ -1,5 +1,7 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getSignedR2Url } from "@/lib/r2";
+export const dynamic = "force-dynamic";
+
 
 export default async function PersonajesPage() {
   const supabase = await createSupabaseServerClient();
