@@ -5,7 +5,7 @@ Fuente de trabajo: `PRD_Estudio_El_Michinoticiero_v0.6.docx` (borrador consolida
 El PRD v0.6 no está formalmente aprobado. Este repositorio no declara implementados sus requisitos por incluir una estructura inicial.
 
 Reglas de producto que condicionan la arquitectura:
-- El MVP contempla un único usuario administrador.
+- El baseline PRD v0.6 describía un único usuario administrador; AG-ADM-001 registra la decisión aprobada de permitir dos administradores con derechos iguales. El cambio requiere la migración 0023 y no implica por sí solo que el aprovisionamiento ya se haya realizado.
 - El administrador selecciona/aprueba noticias y aprueba expresamente la versión final antes de publicar.
 - La ausencia del administrador nunca significa aprobación.
 - Las ediciones extraordinarias y festivas requieren aprobación de propuesta y de versión final.

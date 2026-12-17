@@ -258,10 +258,10 @@ BEGIN
     (v_admin_a_auth, 'Admin A US-020', 'admin', true)
   RETURNING id INTO v_admin_a_id;
 
-  -- El MVP impone uq_admin_profiles_single_active_admin: B y C inician inactivos y rotan al probar HAND-20-10.
+  -- AG-ADM-001: B permanece activo simultáneamente con A; C es un control inactivo.
   INSERT INTO public.admin_profiles (auth_user_id, display_name, role, is_active)
   VALUES
-    (v_admin_b_auth, 'Admin B US-020', 'admin', false)
+    (v_admin_b_auth, 'Admin B US-020', 'admin', true)
   RETURNING id INTO v_admin_b_id;
 
   INSERT INTO public.admin_profiles (auth_user_id, display_name, role, is_active)
@@ -896,12 +896,22 @@ BEGIN
 
   -- Rotar administrador activo a Admin B para aprobar edition_rundown (HAND-20-10 identidades separadas).
   EXECUTE 'RESET ROLE';
-  UPDATE public.admin_profiles SET is_active = false WHERE id = v_admin_a_id;
-  UPDATE public.admin_profiles SET is_active = true WHERE id = v_admin_b_id;
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', v_admin_b_auth, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   SELECT * INTO v_app_rd FROM public.record_editorial_decision('edition_rundown', v_ed_daily, 'approved', NULL, NULL, 'Escaleta 900s aprobada');
+  IF v_app_rd.decided_by <> v_admin_b_id THEN
+    RAISE EXCEPTION 'AG-ADM-001 FALLO: B no pudo aprobar o el autor de la aprobación es incorrecto.';
+  END IF;
+  EXECUTE 'RESET ROLE';
+  IF (SELECT count(*) FROM public.admin_profiles WHERE is_active AND role = 'admin') < 2 THEN
+    RAISE EXCEPTION 'AG-ADM-001 FALLO: no coexisten dos administradores activos.';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.audit_events WHERE entity_id = v_app_rd.id AND actor_id = v_admin_b_id AND action = 'editorial.edition_rundown_approved') THEN
+    RAISE EXCEPTION 'AG-ADM-001 FALLO: aprobación de B sin evento auditado con su autor.';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_admin_b_auth, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
 
   -- APP-20-02 / REORD-20-04: mutación o reordenamiento con rundown_gate='approved' -> 42501.
   BEGIN
@@ -917,10 +927,8 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
   END;
 
-  -- VERN-20-01/02/03/04/06/07/08 + APP-20-04/05/06/07/08 (rotar a Admin A para crear v1).
+  -- VERN-20-01/02/03/04/06/07/08 + APP-20-04/05/06/07/08 (Admin A crea v1; ambos siguen activos).
   EXECUTE 'RESET ROLE';
-  UPDATE public.admin_profiles SET is_active = false WHERE id = v_admin_b_id;
-  UPDATE public.admin_profiles SET is_active = true WHERE id = v_admin_a_id;
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', v_admin_a_auth, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
@@ -948,16 +956,23 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 
-  -- Rotar a Admin C para aprobar v1 (APP-20-04 + HAND-20-10).
+  -- Admin A permanece activo junto a B; C no participa.
   EXECUTE 'RESET ROLE';
-  UPDATE public.admin_profiles SET is_active = false WHERE id = v_admin_a_id;
-  UPDATE public.admin_profiles SET is_active = true WHERE id = v_admin_c_id;
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
-  PERFORM set_config('request.jwt.claim.sub', v_admin_c_auth, true);
+  PERFORM set_config('request.jwt.claim.sub', v_admin_a_auth, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   SELECT * INTO v_app_sv FROM public.record_editorial_decision('script_version', v_sv1.id, 'approved', 1, v_sha1, 'Guion v1 aprobado');
+  IF v_app_sv.decided_by <> v_admin_a_id THEN
+    RAISE EXCEPTION 'AG-ADM-001 FALLO: aprobación de A sin autoría/auditoría correcta.';
+  END IF;
+  EXECUTE 'RESET ROLE';
+  IF NOT EXISTS (SELECT 1 FROM public.audit_events WHERE entity_id = v_app_sv.id AND actor_id = v_admin_a_id AND action = 'editorial.script_version_approved') THEN
+    RAISE EXCEPTION 'AG-ADM-001 FALLO: aprobación de A sin evento auditado con su autor.';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_admin_a_auth, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
 
-  -- HAND-20-01 / HAND-20-10: snapshot MVCC refleja decided_by distintos (Admin B rundown, Admin C script).
+  -- HAND-20-01 / HAND-20-10: snapshot MVCC refleja autores A y B mientras ambos están activos.
   v_snap := public.get_edition_handoff_consistent_snapshot(v_ed_daily);
   IF (v_snap -> 'edition' ->> 'id') IS DISTINCT FROM v_ed_daily::text THEN
     RAISE EXCEPTION 'HAND-20-01 FALLO: snapshot edition.id no coincide.';
@@ -967,11 +982,10 @@ BEGIN
     WHERE a ->> 'approval_scope' = 'edition_rundown' AND a ->> 'decided_by' = v_admin_b_id::text
   ) OR NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements(v_snap -> 'approvals') AS a
-    WHERE a ->> 'approval_scope' = 'script_version' AND a ->> 'decided_by' = v_admin_c_id::text
+    WHERE a ->> 'approval_scope' = 'script_version' AND a ->> 'decided_by' = v_admin_a_id::text
   ) THEN
-    RAISE EXCEPTION 'HAND-20-10 FALLO: identidades de aprobadores B y C no preservadas en snapshot.';
+    RAISE EXCEPTION 'HAND-20-10 FALLO: identidades de aprobadores A y B no preservadas en snapshot.';
   END IF;
-
   -- HAND-20-18a: el CHECK de origen rechaza excerpt vacío.
   EXECUTE 'RESET ROLE';
   BEGIN
@@ -1007,8 +1021,22 @@ BEGIN
   EXECUTE 'ALTER TABLE public.editorial_dossier_sources ADD CONSTRAINT editorial_dossier_sources_excerpt_check CHECK (length(trim(excerpt)) > 0)';
   EXECUTE 'SET LOCAL ROLE authenticated';
 
-  -- APP-20-06 (R-02): revocar script_version revierte approval_gate y lifecycle_status='awaiting_approval'.
+  -- APP-20-06 / AG-ADM-001: B revoca la aprobación de A; autoría queda en editorial_approvals y audit_events.
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claim.sub', v_admin_b_auth, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.revoke_editorial_approval(v_app_sv.id, 'Ajuste editorial v1');
+  EXECUTE 'RESET ROLE';
+  IF NOT EXISTS (
+    SELECT 1 FROM public.editorial_approvals WHERE revokes_approval_id = v_app_sv.id AND decided_by = v_admin_b_id
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.audit_events ae JOIN public.editorial_approvals ea ON ea.id = ae.entity_id
+    WHERE ea.revokes_approval_id = v_app_sv.id AND ae.actor_id = v_admin_b_id AND ae.action = 'editorial.approval_revoked'
+  ) THEN
+    RAISE EXCEPTION 'AG-ADM-001 FALLO: revocación de B sin autoría/auditoría correcta.';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_admin_b_auth, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
   SELECT approval_gate, lifecycle_status INTO v_gate, v_lstatus FROM public.script_versions WHERE id = v_sv1.id;
   IF v_gate <> 'awaiting_approval' OR v_lstatus <> 'awaiting_approval' THEN
     RAISE EXCEPTION 'APP-20-06 (R-02) FALLO: gate=%, lifecycle=%.', v_gate, v_lstatus;
@@ -1042,7 +1070,21 @@ BEGIN
   END;
 
   -- APP-20-03 (R-01): revocar edition_rundown desbloquea escaleta.
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claim.sub', v_admin_a_auth, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.revoke_editorial_approval(v_app_rd.id, 'Reabrir escaleta');
+  EXECUTE 'RESET ROLE';
+  IF NOT EXISTS (
+    SELECT 1 FROM public.editorial_approvals WHERE revokes_approval_id = v_app_rd.id AND decided_by = v_admin_a_id
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.audit_events ae JOIN public.editorial_approvals ea ON ea.id = ae.entity_id
+    WHERE ea.revokes_approval_id = v_app_rd.id AND ae.actor_id = v_admin_a_id AND ae.action = 'editorial.approval_revoked'
+  ) THEN
+    RAISE EXCEPTION 'AG-ADM-001 FALLO: revocación de A sin autoría/auditoría correcta.';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_admin_a_auth, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
   SELECT rundown_gate INTO v_gate FROM public.editions WHERE id = v_ed_daily;
   IF v_gate <> 'awaiting_approval' THEN
     RAISE EXCEPTION 'APP-20-03 (R-01) FALLO: rundown_gate=%.', v_gate;

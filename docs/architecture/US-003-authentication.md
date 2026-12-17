@@ -4,13 +4,13 @@
 - **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)
 - **Rama:** `feature/us-003-admin-auth`
 - **Base:** `main` (`40817aa`, integrando US-001, US-002 y US-005)
-- **Alcance:** autenticación individual de administrador único (MVP), gestión SSR de sesión, protección de rutas administrativas en servidor y validación de perfil en `public.admin_profiles`.
+- **Alcance:** autenticación individual de administradores del MVP, gestión SSR de sesión, protección de rutas administrativas en servidor y validación de perfil en `public.admin_profiles`.
 
 ---
 
 ## 1. Decisiones de arquitectura y producto
 
-1. **Administrador único en MVP sin registro público:** no existe pantalla ni endpoint de alta/registro abierto. Solo puede ingresar una cuenta autenticada en Supabase Auth que además posea un registro activo (`role = 'admin'` e `is_active = true`) en `public.admin_profiles`.
+1. **Administradores del MVP sin registro público:** no existe pantalla ni endpoint de alta/registro abierto. Cada cuenta autenticada en Supabase Auth requiere su propio registro activo (`role = 'admin'` e `is_active = true`) en `public.admin_profiles`; los permisos son iguales y se validan por identidad autenticada.
 2. **Separación estricta entre autenticación y autorización:** poseer una sesión válida en Supabase Auth (`auth.users`) **no** otorga acceso al panel. La autorización administrativa exige verificación independiente en servidor contra `public.admin_profiles`.
 3. **Reutilización exclusiva de clientes seguros de US-001:** todo el flujo de autenticación, verificación de sesión y consulta de `admin_profiles` utiliza el cliente SSR (`@supabase/ssr` con clave pública/anon y cookies de petición, respetando RLS). **Nunca** se usa `createSupabaseAdminClient()` (`SUPABASE_SERVICE_ROLE_KEY`) para autenticar usuarios finales ni validar sesiones.
 4. **Sin almacenamiento propio de tokens en navegador:** no se utiliza `localStorage` ni `sessionStorage` para guardar JWTs o refresh tokens; la persistencia y renovación se manejan mediante cookies SSR administradas por `@supabase/ssr`.
@@ -18,7 +18,7 @@
    - **Capa 1 (`src/proxy.ts` → `src/lib/supabase/proxy.ts`):** convención nativa de Next.js 16 (`proxy()`), refresca cookies de sesión y aplica redirección/bloqueo temprano sobre `/admin*`, `/dashboard*` y `/api/admin*`.
    - **Capa 2 (Server Components, Layouts, Server Actions y Route Handlers → `src/lib/auth/server.ts`):** revalida independientemente la sesión con `supabase.auth.getUser()` y `public.admin_profiles` en cada acceso directo, sin confiar únicamente en `proxy.ts` ni en datos del cliente.
 6. **Sin acciones editoriales automáticas al iniciar sesión:** autenticar al administrador solo habilita la navegación del panel; no dispara producción, aprobaciones ni publicaciones.
-7. **Sin cambios a migraciones de US-005:** la tabla `public.admin_profiles`, su índice único de administrador activo (`uq_admin_profiles_single_active_admin`) y su política RLS (`admin_profiles_select_own`) definidas en `0002` y `0009` soportan íntegramente el flujo sin requerir nuevas migraciones.
+7. **Perfiles independientes:** `auth_user_id` es único por perfil; no hay unicidad global de administradores activos desde la migración `0023`. La política RLS `admin_profiles_select_own` limita la lectura del perfil a su identidad.
 
 ---
 
@@ -74,36 +74,14 @@
 
 ---
 
-## 5. Procedimiento seguro de aprovisionamiento inicial del administrador único
+## 5. Procedimiento seguro de alta y desactivación de administradores
 
 > **Restricción:** este procedimiento **no ha sido ejecutado** en Supabase remoto. Debe ser autorizado y ejecutado explícitamente por el responsable del proyecto en el entorno correspondiente una vez aplicadas las migraciones de US-005.
 
-1. **Deshabilitar registro público en Supabase Auth:**
-   - En el proyecto Supabase (`Authentication → Providers → Email`), asegurar que el registro abierto (`Enable Signups`) permanezca deshabilitado o restringido a creación administrativa.
-2. **Crear la identidad única del administrador en Supabase Auth:**
-   - Crear el usuario manualmente desde el Dashboard de Supabase (`Authentication → Users → Add user`) o mediante proceso administrativo controlado con correo y contraseña robusta, marcando el correo como verificado.
-   - Registrar el UUID asignado (`<ADMIN_AUTH_USER_UUID>`).
-3. **Vincular el perfil administrativo en `public.admin_profiles` (solo desde SQL privilegiado / migración operativa autorizada):**
-   ```sql
-   INSERT INTO public.admin_profiles (
-     auth_user_id,
-     role,
-     display_name,
-     timezone,
-     is_active
-   )
-   VALUES (
-     '<ADMIN_AUTH_USER_UUID>',
-     'admin',
-     '<NOMBRE_VISIBLE_ADMIN>',
-     'America/Mexico_City',
-     true
-   );
-   ```
-   - La restricción `uq_admin_profiles_single_active_admin` garantiza a nivel de base de datos que solo puede existir **un** perfil con `role = 'admin'` e `is_active = true`.
-4. **Verificación posterior:**
-   - Confirmar que el registro existe con `is_active = true`.
-   - Probar el inicio de sesión en `/login` y verificar que `/admin` y `GET /api/admin/session` muestran el perfil correcto y que el cierre de sesión invalida el acceso posterior.
+1. Mantener deshabilitada la inscripción pública de Supabase Auth. Un operador autorizado crea la identidad individual mediante el procedimiento privado aprobado; no se registran correos ni UUID en el repositorio.
+2. Vincular esa identidad con un perfil propio en `public.admin_profiles` con `role = 'admin'`, nombre visible y `is_active = true`. Repetir por cada administrador; no se comparte cuenta ni perfil.
+3. Verificar con cada identidad que `/admin` y `GET /api/admin/session` reconocen el perfil. Un usuario autenticado sin perfil activo debe continuar bloqueado.
+4. **Desactivación:** un operador autorizado establece `is_active = false` en el perfil correspondiente. No se elimina el perfil. Confirmar que esa identidad pierde acceso y que los demás administradores activos conservan el suyo.
 
 ---
 
@@ -111,4 +89,4 @@
 
 - **US-006:** auditoría integral y pruebas de autorización fina / RLS sobre las tablas de negocio desde la capa aplicativa.
 - **US-008:** operaciones editoriales y flujos de aprobación autenticados sobre dominio.
-- **Multi-usuario, registro público y recuperación/gestión de roles múltiples:** fuera del MVP.
+- **Registro público y gestión de roles múltiples:** fuera del MVP. El MVP admite más de un perfil administrador con derechos iguales.

@@ -12,7 +12,7 @@
 
 ## 1. Resumen ejecutivo
 
-Se implementó la autenticación individual del administrador único del MVP y la protección en servidor de las rutas administrativas reutilizando la infraestructura de US-001 (`@supabase/ssr`, `src/lib/env.ts`, `src/lib/supabase/server.ts`, `server-only`, ESLint `no-restricted-imports`) y el modelo de identidad de US-005 (`public.admin_profiles` con `uq_admin_profiles_single_active_admin` y política RLS `admin_profiles_select_own`).
+Se implementó autenticación individual para perfiles administrativos del MVP y protección en servidor de rutas administrativas reutilizando la infraestructura de US-001 (`@supabase/ssr`, `src/lib/env.ts`, `src/lib/supabase/server.ts`, `server-only`, ESLint `no-restricted-imports`) y el modelo de identidad de US-005 (`public.admin_profiles` y política RLS `admin_profiles_select_own`). La migración 0023 retiró la unicidad global de perfiles activos.
 
 La solución separa estrictamente **autenticación** (`supabase.auth.getUser()` en servidor) de **autorización administrativa** (`public.admin_profiles` activo con `auth_user_id = user.id` y `role = 'admin'` vía cliente SSR sujeto a RLS), aplica defensa en profundidad en dos capas (`src/proxy.ts` + validación directa en Server Components / Server Actions / Route Handlers) y elimina riesgos de enumeración de cuentas, redirecciones abiertas, escalación por metadatos/parámetros de cliente y exposición de credenciales privadas al navegador.
 
@@ -25,7 +25,7 @@ La solución separa estrictamente **autenticación** (`supabase.auth.getUser()` 
 - **Justificación:** los 12 escenarios obligatorios (`AUTH-01` a `AUTH-12`), las 43 pruebas automatizadas de Vitest, la verificación real de consultas RLS contra `public.admin_profiles` en Supabase Postgres 17 local, `npm run check`, `npm run build`, el escaneo de secretos en repositorio y bundles cliente (`.next/static`) y GitHub Actions (`Quality & Build`) resultan exitosos.
 - **Observaciones (no bloqueantes para revisión/merge a `main`, sí obligatorias antes de uso en producción):**
   1. **Aprovisionamiento remoto pendiente de autorización:** no se creó usuario en Supabase Auth remoto ni fila en `public.admin_profiles` remoto (conforme a las restricciones de US-003). El procedimiento seguro está documentado en `docs/architecture/US-003-authentication.md`.
-  2. **Validación E2E contra GoTrue vivo:** las pruebas automatizadas `AUTH-01`–`AUTH-12` validan el flujo SSR completo con dobles de prueba bien definidos, complementados con verificación real de RLS sobre `public.admin_profiles` en Postgres 17 local; queda pendiente una prueba manual/E2E de login real en entorno con Supabase Auth (GoTrue) activo una vez aprovisionado el administrador único.
+  2. **Validación E2E contra GoTrue vivo:** las pruebas automatizadas `AUTH-01`–`AUTH-12` validan el flujo SSR completo con dobles de prueba bien definidos, complementados con verificación real de RLS sobre `public.admin_profiles` en Postgres 17 local; queda pendiente una prueba manual/E2E de login real en entorno con Supabase Auth (GoTrue) activo una vez aprovisionados los perfiles.
   3. **Autorización fina de tablas de negocio:** las operaciones de dominio y pruebas integrales de RLS desde la app corresponden a US-006 y US-008.
 
 ---
