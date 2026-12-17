@@ -1,12 +1,18 @@
 import "server-only";
 import { assertServerEnvironment } from "@/lib/env.server";
+import { recordCostLedgerNonBlocking } from "@/lib/gemini/cost";
+import { evaluateNewsWithGemini } from "@/lib/gemini/editorial-engine";
 import {
+  CLAIM_NATURES,
   DEFAULT_EVALUATION_WEIGHTS,
   EVALUATION_DIMENSIONS,
+  EVALUATION_PROMPT_VERSION,
   EVALUATION_RUBRIC_VERSION,
   EditorialEvaluationOutputSchema,
   EvaluationScoresSchema,
   EvaluationWeightsSchema,
+  classifyPriorityBand,
+  computeCompositePriority,
   enforceEvaluationGuardrails,
   evaluateNewsItemDeterministic,
   evaluateNewsRequestSchema,
@@ -84,6 +90,7 @@ export type NewsLlmEvaluator = (params: {
   providerCode: string;
   modelName: string;
   costUsd: number;
+  tokensUsed?: number;
 }>;
 
 export interface EvaluateNewsOptions {
@@ -91,8 +98,101 @@ export interface EvaluateNewsOptions {
   adminProfileId?: string | null;
   productionJobId?: string | null;
   llmEvaluator?: NewsLlmEvaluator;
+  recordCostLedger?: boolean;
   now?: () => Date;
 }
+
+const evaluateNewsWithGeminiAdapter: NewsLlmEvaluator = async ({
+  input,
+  weights,
+}) => {
+  const geminiRes = await evaluateNewsWithGemini({
+    headline: input.title,
+    content: input.summary || input.title,
+    region: input.regionScope,
+    sourceUrl: input.canonicalUrl ?? "",
+    outlet: input.mediaOutlet,
+  });
+
+  const rawScore = Number(geminiRes.evaluation.editorial_score ?? 5);
+  const scaledScore = Math.max(
+    0,
+    Math.min(100, Math.round(rawScore <= 10 ? rawScore * 10 : rawScore)),
+  );
+  const scores = {
+    impacto_social: scaledScore,
+    relevancia_institucional: scaledScore,
+    urgencia: geminiRes.evaluation.is_tragic
+      ? Math.max(scaledScore, 80)
+      : scaledScore,
+    actualidad: scaledScore,
+    consecuencias_mexico: scaledScore,
+    interes_publico: scaledScore,
+    confiabilidad: input.canonicalUrl ? scaledScore : 20,
+  };
+  const compositePriority = computeCompositePriority(scores, weights);
+
+  const validClaimTypes = new Set<string>(CLAIM_NATURES);
+  const classifiedElements = geminiRes.evaluation.verified_claims
+    .slice(0, 6)
+    .map((c) => ({
+      tipo: (validClaimTypes.has(c.claim_type)
+        ? c.claim_type
+        : "hecho") as ClaimNature,
+      fragmento: c.statement.slice(0, 400) || input.title.slice(0, 400),
+      atribucion: c.source_outlet.slice(0, 200) || input.mediaOutlet,
+    }));
+
+  if (classifiedElements.length === 0) {
+    classifiedElements.push({
+      tipo: "hecho",
+      fragmento: input.title.slice(0, 400),
+      atribucion: input.mediaOutlet.slice(0, 200) || NOT_AVAILABLE_VALUE,
+    });
+  }
+
+  const citedSourceEvidence: EditorialEvaluationOutput["citedSourceEvidence"] = [
+    { campo: "titulo", valor: input.title.slice(0, 400) },
+    { campo: "fuente", valor: input.mediaOutlet.slice(0, 400) },
+  ];
+  if (input.canonicalUrl) {
+    citedSourceEvidence.push({
+      campo: "url_canonica",
+      valor: input.canonicalUrl.slice(0, 400),
+    });
+  }
+
+  const rawRationale = geminiRes.evaluation.score_rationale?.trim() ?? "";
+  const rationale =
+    rawRationale.length >= 15
+      ? rawRationale.slice(0, 1600)
+      : `${rawRationale} (Evaluación editorial Gemini 2.5 Flash para ${input.mediaOutlet}).`.slice(
+          0,
+          1600,
+        );
+
+  return {
+    output: {
+      promptVersion: EVALUATION_PROMPT_VERSION,
+      rubricVersion: EVALUATION_RUBRIC_VERSION,
+      scores,
+      compositePriority,
+      priorityBand: classifyPriorityBand(compositePriority),
+      reliabilityFlag: input.canonicalUrl ? "normal" : "baja_confiabilidad",
+      claimNature: classifiedElements[0].tipo,
+      classifiedElements,
+      rationale,
+      citedSourceEvidence,
+      missingDataNotes: input.canonicalUrl
+        ? []
+        : ["Sin URL canónica verificable."],
+    },
+    providerCode: geminiRes.providerCode,
+    modelName: geminiRes.modelName,
+    costUsd: geminiRes.costUsd,
+    tokensUsed: geminiRes.tokensUsed,
+  };
+};
 
 export interface EvaluateNewsRunReport {
   evaluatedCount: number;
@@ -511,9 +611,11 @@ export async function evaluateNewsItems(
     let providerCode = textProvider?.provider_code ?? "deterministic-rubric";
     let modelName: string = EVALUATION_RUBRIC_VERSION;
     let costUsd = 0;
+    let tokensUsed = 0;
 
-    if (input.useLlm && options.llmEvaluator) {
-      const llmRes = await options.llmEvaluator({
+    if (input.useLlm) {
+      const evaluator = options.llmEvaluator ?? evaluateNewsWithGeminiAdapter;
+      const llmRes = await evaluator({
         input: evaluableInput,
         weights: activeWeightConfig.weights,
       });
@@ -526,6 +628,7 @@ export async function evaluateNewsItems(
       providerCode = llmRes.providerCode;
       modelName = llmRes.modelName;
       costUsd = Math.max(0, Number(llmRes.costUsd.toFixed(6)));
+      tokensUsed = Math.max(0, Number(llmRes.tokensUsed ?? 0));
     } else {
       output = evaluateNewsItemDeterministic(
         evaluableInput,
@@ -611,8 +714,30 @@ export async function evaluateNewsItems(
       };
     }
 
-    // El costo ya forma parte del registro de evaluación; no se eleva privilegio
-    // para escribir cost_ledger, que no expone una RPC de inserción.
+    // Registra tokens y costo en cost_ledger solo desde worker/cron (service_role)
+    // sin bloquear la evaluación si falla o falta provider_config_id.
+    if (
+      (options.actorType === "worker" || options.recordCostLedger) &&
+      (costUsd > 0 || tokensUsed > 0)
+    ) {
+      const matchingProvider =
+        dbProviders.find((p) => p.provider_code === providerCode) ?? textProvider;
+      await recordCostLedgerNonBlocking(
+        client as unknown as {
+          from: (table: string) => {
+            insert: (row: Record<string, unknown>) => PromiseLike<{ error?: unknown }>;
+          };
+        },
+        {
+          providerConfigId: matchingProvider?.id,
+          productionJobId: options.productionJobId ?? null,
+          processType: "editorial_news_evaluation",
+          usageUnits: tokensUsed,
+          unitType: "tokens",
+          costUsd,
+        },
+      );
+    }
 
     await recordEvaluationAuditBestEffort(client, {
       actorType: options.actorType,

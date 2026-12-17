@@ -53,3 +53,29 @@ export async function sendUrgentWhatsApp(phoneE164: string, templateName: string
   });
   if (!res.ok) throw new Error(`Error WhatsApp Cloud API: ${await res.text()}`);
 }
+
+export interface NotificationRecipient {
+  admin_profile_id: string;
+  notification_role: string;
+  display_name: string;
+  email: string;
+  whatsapp_e164: string;
+}
+
+export async function sendUrgentWhatsAppToRecipients(
+  recipients: NotificationRecipient[],
+  templateName: string,
+  bodyParams: string[],
+): Promise<{ sent: number; failures: string[] }> {
+  const failures: string[] = [];
+  let sent = 0;
+  for (const recipient of recipients) {
+    try {
+      await sendUrgentWhatsApp(recipient.whatsapp_e164, templateName, bodyParams);
+      sent += 1;
+    } catch (error) {
+      failures.push(`${recipient.display_name}: ${error instanceof Error ? error.message : "fallo desconocido"}`);
+    }
+  }
+  return { sent, failures };
+}

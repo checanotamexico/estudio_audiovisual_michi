@@ -76,6 +76,10 @@ const EXPECTED_US014_UPDATES_TABLES = [
   "editorial_update_proposals",
 ] as const;
 
+const EXPECTED_P2_NOTIFICATION_TABLES = [
+  "admin_notification_contacts",
+] as const;
+
 const ALL_EXPECTED_TABLES = [
   ...EXPECTED_MVP_TABLES,
   ...EXPECTED_US007_DOSSIER_TABLES,
@@ -85,6 +89,7 @@ const ALL_EXPECTED_TABLES = [
   ...EXPECTED_US013_NO_FILLER_TABLES,
   ...EXPECTED_US018_SCENERY_TABLES,
   ...EXPECTED_US014_UPDATES_TABLES,
+  ...EXPECTED_P2_NOTIFICATION_TABLES,
 ] as const;
 
 function readAllMigrations(): Array<{ name: string; sql: string }> {
@@ -101,13 +106,13 @@ describe("US-006 Invariantes estáticas de seguridad y RLS sobre migraciones", (
   const migrations = readAllMigrations();
   const fullSql = migrations.map((m) => `-- FILE: ${m.name}\n${m.sql}`).join("\n\n");
 
-  it("define todas las tablas del esquema en public (47 totales: US-005/006, US-007, US-010..014 y US-018) y habilita RLS en todas ellas", () => {
+  it("define todas las tablas del esquema en public (48 totales: US-005/006, US-007, US-010..014, US-018 y P2 contactos de notificación) y habilita RLS en todas ellas", () => {
     const createdTables = new Set<string>();
     for (const match of fullSql.matchAll(/CREATE\s+TABLE\s+public\.([a-z0-9_]+)/gi)) {
       createdTables.add(match[1]);
     }
 
-    expect(ALL_EXPECTED_TABLES.length).toBe(47);
+    expect(ALL_EXPECTED_TABLES.length).toBe(48);
     expect(createdTables.size).toBe(ALL_EXPECTED_TABLES.length);
     for (const table of ALL_EXPECTED_TABLES) {
       expect(createdTables.has(table)).toBe(true);

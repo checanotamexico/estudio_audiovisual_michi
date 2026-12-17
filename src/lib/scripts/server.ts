@@ -1,9 +1,14 @@
 import "server-only";
 import { computeCanonicalJsonSha256 } from "@/lib/crypto/hash";
+import { recordCostLedgerNonBlocking } from "@/lib/gemini/cost";
 import {
+  type CapsuleScriptGeneratorFn,
+  type DeterministicDraftInput,
   type DeterministicDraftOutput,
   type DeterministicDraftSegmentInput,
+  type GeminiDraftOutput,
   generateDeterministicScriptDraft,
+  generateScriptDraftWithGemini,
 } from "@/lib/scripts/generator";
 import {
   buildEditionScriptHandoffV1,
@@ -1171,7 +1176,7 @@ export async function generateDeterministicDraftForEdition(
     },
   );
 
-  const draft = generateDeterministicScriptDraft({
+  const draftInput: DeterministicDraftInput = {
     editionId: ws.data.edition.id,
     editionCode: ws.data.edition.code,
     editionTitle: ws.data.edition.title,
@@ -1197,7 +1202,297 @@ export async function generateDeterministicDraftForEdition(
       specSha256: sc.spec_sha256,
       isApprovalActive: sc.is_approval_active,
     })),
+  };
+
+  const draft = generateDeterministicScriptDraft(draftInput);
+
+  return {
+    ok: true,
+    data: draft,
+  };
+}
+
+/**
+ * Genera el borrador de guion con Gemini 2.5 Flash (`generateCapsuleScript`)
+ * sobre la base determinista y registra tokens/costo en `cost_ledger` cuando se
+ * ejecuta desde worker/cron sin bloquear la ejecución.
+ */
+export async function generateScriptDraftForEdition(
+  supabase: ScriptsSupabaseClient,
+  editionCode: string,
+  options?: {
+    changeReason?: string;
+    useGemini?: boolean;
+    actorType?: "admin" | "worker";
+    productionJobId?: string | null;
+    capsuleGenerator?: CapsuleScriptGeneratorFn;
+  },
+): Promise<ScriptsServiceResult<GeminiDraftOutput>> {
+  const detRes = await generateDeterministicDraftForEdition(supabase, editionCode, {
+    changeReason: options?.changeReason,
   });
+  if (!detRes.ok) return detRes;
+
+  if (options?.useGemini === false) {
+    return {
+      ok: true,
+      data: {
+        ...detRes.data,
+        tokensUsed: 0,
+      },
+    };
+  }
+
+  const ws = await getEditionWorkspaceByCode(supabase, editionCode);
+  if (!ws.ok) return ws;
+
+  const { data: snapData, error: snapErr } = await supabase.rpc(
+    "get_edition_handoff_consistent_snapshot",
+    { p_edition_id: ws.data.edition.id },
+  );
+  if (snapErr) return mapPgErrorToScriptsError(snapErr);
+  const snap = snapData as ConsistentHandoffSnapshotRaw;
+
+  const newsIds = Array.from(
+    new Set(
+      snap.segments
+        .map((s) => s.news_item_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const dossierIds = Array.from(
+    new Set(
+      snap.segments
+        .map((s) => s.dossier_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+
+  const [newsRowsRes, sourceRowsRes, claimRowsRes, evidenceRowsRes] =
+    await Promise.all([
+      newsIds.length > 0
+        ? supabase.from("news_items").select("id, title, summary").in("id", newsIds)
+        : Promise.resolve({ data: [], error: null }),
+      dossierIds.length > 0
+        ? supabase
+            .from("editorial_dossier_sources")
+            .select(
+              "id, dossier_id, news_item_id, source_name, source_url, consulted_at, excerpt, reliability_tier",
+            )
+            .in("dossier_id", dossierIds)
+            .order("consulted_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+      dossierIds.length > 0
+        ? supabase
+            .from("editorial_dossier_claims")
+            .select(
+              "id, dossier_id, news_item_id, claim_text, classification, attribution, verification_status",
+            )
+            .in("dossier_id", dossierIds)
+            .order("created_at", { ascending: true })
+        : Promise.resolve({ data: [], error: null }),
+      dossierIds.length > 0
+        ? supabase
+            .from("editorial_dossier_evidences")
+            .select(
+              "id, dossier_id, news_item_id, claim_id, source_id, evidence_type, review_status, excerpt_or_data, media_asset_id",
+            )
+            .in("dossier_id", dossierIds)
+            .order("created_at", { ascending: true })
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+  const newsMetaById = new Map(
+    ((newsRowsRes.data ?? []) as Array<{ id: string; title: string; summary: string }>).map(
+      (n) => [n.id, n],
+    ),
+  );
+  const sourcesByDossier = new Map<string, DeterministicDraftSegmentInput["news"] extends infer N ? N extends { sources: infer S } ? S : never : never>();
+  for (const s of (sourceRowsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const did = String(s.dossier_id);
+    const list = sourcesByDossier.get(did) ?? [];
+    list.push({
+      sourceId: String(s.id),
+      sourceName: String(s.source_name ?? ""),
+      sourceUrl: String(s.source_url ?? ""),
+      consultedAt: String(s.consulted_at ?? ""),
+      excerpt: String(s.excerpt ?? ""),
+      reliabilityTier: (s.reliability_tier ?? "standard") as "high" | "standard" | "requires_corroboration",
+    });
+    sourcesByDossier.set(did, list);
+  }
+  // Fix type annotations using SourceReliabilityTier and ScriptEvidenceRefV1 fields
+  const claimsByDossier = new Map<string, NonNullable<DeterministicDraftSegmentInput["news"]>["claims"]>();
+  for (const c of (claimRowsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const did = String(c.dossier_id);
+    const list = claimsByDossier.get(did) ?? [];
+    list.push({
+      id: String(c.id),
+      claimText: String(c.claim_text ?? ""),
+      classification: c.classification as NonNullable<DeterministicDraftSegmentInput["news"]>["claims"][number]["classification"],
+      attribution: c.attribution ? String(c.attribution) : null,
+      verificationStatus: c.verification_status as NonNullable<DeterministicDraftSegmentInput["news"]>["claims"][number]["verificationStatus"],
+    });
+    claimsByDossier.set(did, list);
+  }
+  const evidencesByDossier = new Map<string, NonNullable<DeterministicDraftSegmentInput["news"]>["evidences"]>();
+  for (const e of (evidenceRowsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const did = String(e.dossier_id);
+    const list = evidencesByDossier.get(did) ?? [];
+    list.push({
+      evidenceId: String(e.id),
+      claimId: e.claim_id ? String(e.claim_id) : null,
+      sourceId: String(e.source_id),
+      evidenceType: e.evidence_type as NonNullable<DeterministicDraftSegmentInput["news"]>["evidences"][number]["evidenceType"],
+      reviewStatus: e.review_status as NonNullable<DeterministicDraftSegmentInput["news"]>["evidences"][number]["reviewStatus"],
+      excerptOrData: String(e.excerpt_or_data ?? ""),
+      mediaAssetId: e.media_asset_id ? String(e.media_asset_id) : null,
+    });
+    evidencesByDossier.set(did, list);
+  }
+
+  const verifByNews = new Map(
+    snap.verificationReports.map((v) => [
+      v.news_item_id,
+      { id: v.id, status: v.verification_status },
+    ]),
+  );
+  const updatesByNews = new Map<string, string[]>();
+  for (const u of snap.pendingCriticalUpdates) {
+    const list = updatesByNews.get(u.news_item_id) ?? [];
+    list.push(u.id);
+    updatesByNews.set(u.news_item_id, list);
+  }
+  const corrByNews = new Map<string, string[]>();
+  for (const c of snap.openCorrections) {
+    const list = corrByNews.get(c.news_item_id) ?? [];
+    list.push(c.id);
+    corrByNews.set(c.news_item_id, list);
+  }
+  const segNotesById = new Map(
+    ws.data.segments.map((s) => [s.id, s.editorialNotes]),
+  );
+
+  const draftSegments: DeterministicDraftSegmentInput[] = snap.segments.map((seg) => {
+    const newsMeta = seg.news_item_id ? newsMetaById.get(seg.news_item_id) ?? null : null;
+    const verif = seg.news_item_id ? verifByNews.get(seg.news_item_id) ?? null : null;
+    const hasDossier = Boolean(seg.news_item_id && seg.dossier_id);
+    return {
+      rundownSegmentId: seg.id,
+      position: seg.position,
+      slotRole: seg.slot_role,
+      sectionKey: seg.section_key as CanonicalCharacterSectionKey,
+      coverageSectionKey: seg.coverage_section_key
+        ? (seg.coverage_section_key as RundownSectionKey)
+        : null,
+      coverageMode: seg.coverage_mode as CoverageMode,
+      characterCode: seg.character_code,
+      characterVersionId: seg.character_version_id,
+      cameoCharacterVersionId: seg.cameo_character_version_id,
+      targetDurationSec: seg.target_duration_sec,
+      editorialNotes: segNotesById.get(seg.id) ?? null,
+      news: hasDossier
+        ? {
+            newsItemId: seg.news_item_id!,
+            title: newsMeta?.title ?? `Noticia ${seg.news_item_id!.slice(0, 8)}`,
+            summary: newsMeta?.summary ?? "",
+            isTragic: Boolean(seg.news_is_tragic),
+            selectionGate: seg.news_selection_gate ?? "approved",
+            lifecycleStatus: seg.news_lifecycle_status ?? "selected",
+            dossierId: seg.dossier_id!,
+            dossierVersionId: null,
+            dossierVersionNumber: seg.dossier_current_version_number ?? 1,
+            dossierVersionSha256: seg.dossier_current_version_sha256 ?? "0".repeat(64),
+            dossierEditorialStatus: seg.dossier_editorial_status ?? "open",
+            verificationReportId: verif?.id ?? null,
+            verificationStatus: verif?.status ?? null,
+            evaluationId: null,
+            coverageProposalId: null,
+            pendingUpdateProposalIds: updatesByNews.get(seg.news_item_id!) ?? [],
+            openCorrectionIds: corrByNews.get(seg.news_item_id!) ?? [],
+            sources: sourcesByDossier.get(seg.dossier_id!) ?? [],
+            claims: claimsByDossier.get(seg.dossier_id!) ?? [],
+            evidences: evidencesByDossier.get(seg.dossier_id!) ?? [],
+          }
+        : null,
+    };
+  });
+
+  const draft = await generateScriptDraftWithGemini(
+    {
+      editionId: ws.data.edition.id,
+      editionCode: ws.data.edition.code,
+      editionTitle: ws.data.edition.title,
+      editionType: ws.data.edition.editionType,
+      targetDurationSec: ws.data.edition.targetDurationSec,
+      changeReason:
+        options?.changeReason?.trim() ||
+        (ws.data.scriptVersions.length === 0
+          ? "Borrador inicial asistido de guion (Gemini 2.5 Flash)"
+          : `Actualización de guion desde escaleta vigente (v${ws.data.scriptVersions[0].versionNumber + 1})`),
+      segments: draftSegments,
+      characterStates: snap.characterDoc06.map((c) => ({
+        characterVersionId: c.character_version_id,
+        doc06ActiveCount: c.active_doc06_areas_count,
+        isProductionReady:
+          c.is_active &&
+          c.initial_governance_complete &&
+          c.approval_gate === "approved" &&
+          c.active_doc06_areas_count >= 4,
+      })),
+      sceneryStates: snap.sceneryVersions.map((sc) => ({
+        sceneryVersionId: sc.scenery_version_id,
+        specSha256: sc.spec_sha256,
+        isApprovalActive: sc.is_approval_active,
+      })),
+    },
+    {
+      useGemini: options?.useGemini,
+      capsuleGenerator: options?.capsuleGenerator,
+    },
+  );
+
+  if (
+    options?.actorType === "worker" &&
+    (draft.costUsd > 0 || draft.tokensUsed > 0)
+  ) {
+    try {
+      const { data: providers } = await supabase
+        .from("provider_configs")
+        .select("id, provider_code, capability, priority_order, is_active")
+        .eq("is_active", true)
+        .in("capability", ["text", "research"])
+        .order("priority_order", { ascending: true })
+        .limit(10);
+
+      const providerList = (providers ?? []) as Array<{
+        id: string;
+        provider_code: string;
+      }>;
+      const matchedProvider =
+        providerList.find((p) => p.provider_code === draft.providerCode) ??
+        providerList[0];
+
+      await recordCostLedgerNonBlocking(
+        supabase as unknown as {
+          from: (table: string) => {
+            insert: (row: Record<string, unknown>) => PromiseLike<{ error?: unknown }>;
+          };
+        },
+        {
+          providerConfigId: matchedProvider?.id,
+          editionId: ws.data.edition.id,
+          productionJobId: options.productionJobId ?? null,
+          processType: "script_generation",
+          usageUnits: draft.tokensUsed,
+          unitType: "tokens",
+          costUsd: draft.costUsd,
+        },
+      );
+    } catch {
+      // Registro en cost_ledger no bloquea la generación del guion.
+    }
+  }
 
   return {
     ok: true,

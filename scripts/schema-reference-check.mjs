@@ -152,7 +152,16 @@ export function checkSourceText(file, text, schema) {
           if (fields) checkSelectFields(fields, table, line, schema, violations, file);
         } else if (COLUMN_FILTERS.has(method)) {
           const column = stringArgument(node);
-          if (column) addColumnViolation(table, column, line, schema, violations, file);
+          if (column && method === "order" && node.arguments[1] && ts.isObjectLiteralExpression(node.arguments[1])) {
+            const referencedTable = node.arguments[1].properties.find((property) =>
+              "name" in property && property.name && ts.isIdentifier(property.name) && property.name.text === "referencedTable",
+            );
+            if (referencedTable && ts.isPropertyAssignment(referencedTable) && ts.isStringLiteralLike(referencedTable.initializer)) {
+              addColumnViolation(referencedTable.initializer.text, column, line, schema, violations, file);
+            } else if (column) {
+              addColumnViolation(table, column, line, schema, violations, file);
+            }
+          } else if (column) addColumnViolation(table, column, line, schema, violations, file);
         } else if (["insert", "update", "upsert"].includes(method) && node.arguments[0]) {
           checkMutationFields(node.arguments[0], table, line, schema, violations, file);
         }

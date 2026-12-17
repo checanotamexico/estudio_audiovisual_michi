@@ -8,6 +8,7 @@ import {
   NO_FILLER_PROMPT_VERSION,
   buildNoFillerEditorialPrompt,
   evaluateSectionCoverage,
+  redistributeRundownDurations,
   validateNoFillerOutput,
   type SectionNewsCandidate,
   type SectionPeerSummary,
@@ -225,5 +226,105 @@ describe("US-013 Control de contenido y ausencia de relleno (3 escenarios + prue
     expect(noComments).toContain("EXECUTE FUNCTION public.enforce_append_only()");
     expect(auditSql).toContain("NOF-01");
     expect(auditSql).toContain("NOF-05");
+  });
+
+  it("NOF-REDIST-01: redistribuye tiempos entre 5 segmentos en rango 45s-120s con objetivo 900s sin crear relleno", () => {
+    const res = redistributeRundownDurations([
+      {
+        sectionKey: "nacional",
+        coverageStatus: "suficiente",
+        qualifiedNewsCount: 4,
+        avgPriority: 88,
+        currentDurationSec: 90,
+      },
+      {
+        sectionKey: "queretaro",
+        coverageStatus: "cobertura_insuficiente",
+        qualifiedNewsCount: 0,
+        avgPriority: 0,
+        currentDurationSec: 120,
+      },
+      {
+        sectionKey: "cdmx_edomex",
+        coverageStatus: "suficiente",
+        qualifiedNewsCount: 3,
+        avgPriority: 79,
+        currentDurationSec: 90,
+      },
+      {
+        sectionKey: "economia",
+        coverageStatus: "suficiente",
+        qualifiedNewsCount: 2,
+        avgPriority: 70,
+        currentDurationSec: 90,
+      },
+      {
+        sectionKey: "internacional",
+        coverageStatus: "cobertura_insuficiente",
+        qualifiedNewsCount: 1,
+        avgPriority: 40,
+        currentDurationSec: 100,
+      },
+    ]);
+
+    expect(res.segmentCount).toBe(5);
+    expect(res.targetTotalSec).toBe(900);
+    expect(res.minDurationSec).toBe(45);
+    expect(res.maxDurationSec).toBe(120);
+    expect(res.noFillerGuarantee).toBe(true);
+
+    const byKey = new Map(res.segments.map((s) => [s.sectionKey, s]));
+    // Ningún segmento sale del rango 45s-120s
+    for (const seg of res.segments) {
+      expect(seg.allocatedSec).toBeGreaterThanOrEqual(45);
+      expect(seg.allocatedSec).toBeLessThanOrEqual(120);
+    }
+
+    // Secciones insuficientes se reducen y jamás reciben relleno
+    expect(byKey.get("queretaro")!.allocatedSec).toBe(45);
+    expect(byKey.get("internacional")!.allocatedSec).toBe(50);
+
+    // Secciones suficientes absorben tiempo hasta el tope flexible (120s) sin inventar relleno
+    expect(byKey.get("nacional")!.allocatedSec).toBe(120);
+    expect(byKey.get("cdmx_edomex")!.allocatedSec).toBe(120);
+    expect(byKey.get("economia")!.allocatedSec).toBe(120);
+    expect(res.totalAllocatedSec).toBe(455);
+    expect(res.unallocatedSec).toBe(900 - 455);
+    expect(res.targetReached).toBe(false);
+  });
+
+  it("NOF-REDIST-02: alcanza exactamente el objetivo (900s con tope ampliado o 500s en 45s-120s) ponderando prioridad", () => {
+    const res500 = redistributeRundownDurations(
+      [
+        { sectionKey: "nacional", coverageStatus: "suficiente", qualifiedNewsCount: 4, avgPriority: 90 },
+        { sectionKey: "cdmx_edomex", coverageStatus: "suficiente", qualifiedNewsCount: 3, avgPriority: 80 },
+        { sectionKey: "economia", coverageStatus: "suficiente", qualifiedNewsCount: 2, avgPriority: 65 },
+        { sectionKey: "sociedad_servicios", coverageStatus: "suficiente", qualifiedNewsCount: 2, avgPriority: 60 },
+        { sectionKey: "queretaro", coverageStatus: "cobertura_insuficiente", qualifiedNewsCount: 0, avgPriority: 0 },
+      ],
+      { targetTotalSec: 500 },
+    );
+
+    expect(res500.targetReached).toBe(true);
+    expect(res500.totalAllocatedSec).toBe(500);
+    expect(res500.unallocatedSec).toBe(0);
+    expect(res500.segments.find((s) => s.sectionKey === "queretaro")!.allocatedSec).toBe(45);
+
+    // Y si se permite rango hasta 240s para 5 segmentos, cuadra 900s exactos sin inflar la insuficiente
+    const res900 = redistributeRundownDurations(
+      [
+        { sectionKey: "nacional", coverageStatus: "suficiente", qualifiedNewsCount: 4, avgPriority: 90 },
+        { sectionKey: "cdmx_edomex", coverageStatus: "suficiente", qualifiedNewsCount: 3, avgPriority: 80 },
+        { sectionKey: "economia", coverageStatus: "suficiente", qualifiedNewsCount: 3, avgPriority: 75 },
+        { sectionKey: "sociedad_servicios", coverageStatus: "suficiente", qualifiedNewsCount: 2, avgPriority: 70 },
+        { sectionKey: "queretaro", coverageStatus: "cobertura_insuficiente", qualifiedNewsCount: 0, avgPriority: 0 },
+      ],
+      { targetTotalSec: 900, minDurationSec: 45, maxDurationSec: 240 },
+    );
+
+    expect(res900.targetReached).toBe(true);
+    expect(res900.totalAllocatedSec).toBe(900);
+    expect(res900.unallocatedSec).toBe(0);
+    expect(res900.segments.find((s) => s.sectionKey === "queretaro")!.allocatedSec).toBe(45);
   });
 });

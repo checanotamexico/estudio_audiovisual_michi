@@ -1,7 +1,18 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
+import {
+  GEMINI_FLASH_MODEL,
+  GEMINI_PROVIDER_CODE,
+  calculateGeminiFlashCostUsd,
+} from "@/lib/gemini/cost";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY no configurada para el generador de guiones.");
+  }
+  return new GoogleGenAI({ apiKey });
+}
 
 export async function generateCapsuleScript(params: {
   characterCode: string;
@@ -32,17 +43,23 @@ ${JSON.stringify(params.verifiedClaims, null, 2)}
 IMPORTANTE: Devuelve ÚNICAMENTE el texto que leerá el personaje en voz alta para ElevenLabs (sin acotaciones entre corchetes, sin nombres de personaje al inicio y sin markdown).
 `;
 
+  const ai = getGeminiClient();
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: GEMINI_FLASH_MODEL,
     contents: prompt,
     config: {
       temperature: params.isTragic ? 0.2 : 0.6,
     },
   });
 
-  const tokensUsed = response.usageMetadata?.totalTokenCount ?? 0;
+  const { tokensUsed, costUsd } = calculateGeminiFlashCostUsd(
+    response.usageMetadata,
+  );
   return {
     scriptText: response.text!.trim(),
     tokensUsed,
+    costUsd,
+    modelName: GEMINI_FLASH_MODEL,
+    providerCode: GEMINI_PROVIDER_CODE,
   };
 }

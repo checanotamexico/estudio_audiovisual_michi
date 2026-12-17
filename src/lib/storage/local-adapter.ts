@@ -1,6 +1,11 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
-import { assertServerEnvironment } from "@/lib/env.server";
+import {
+  assertServerEnvironment,
+  getConfiguredMediaStorageProvider,
+} from "@/lib/env.server";
+import { getCloudflareR2StorageAdapter } from "@/lib/storage/cloudflare-r2-adapter";
+import { StorageAdapterError } from "@/lib/storage/errors";
 import {
   buildDeterministicStorageKey,
   computeRetentionExpiryIso,
@@ -17,22 +22,7 @@ import {
   type StoreObjectInput,
 } from "@/lib/storage/types";
 
-export class StorageAdapterError extends Error {
-  readonly code:
-    | "STORAGE_PROVIDER_NOT_IMPLEMENTED"
-    | "STORAGE_IMMUTABLE_CONFLICT"
-    | "STORAGE_EMPTY_CONTENT"
-    | "STORAGE_INVALID_LOCATOR";
-
-  constructor(
-    code: StorageAdapterError["code"],
-    message: string,
-  ) {
-    super(message);
-    this.name = "StorageAdapterError";
-    this.code = code;
-  }
-}
+export { StorageAdapterError };
 
 interface StoredLocalEntry {
   readonly metadata: StoredObjectMetadata;
@@ -230,18 +220,28 @@ let singletonLocalAdapter: LocalDeterministicStorageAdapter | null = null;
 
 /**
  * Fábrica de adaptador de almacenamiento.
- * En Bloque 1 (Opción B), únicamente `local_deterministic` está activo;
- * solicitar un proveedor productivo falla explícitamente hasta aprobar el ADR.
+ *
+ * - Sin argumento: usa MEDIA_STORAGE_PROVIDER (por defecto `local_deterministic`).
+ * - `cloudflare_r2`: adaptador productivo `CloudflareR2StorageAdapter` (PRD v1.0);
+ *   falla con STORAGE_PROVIDER_NOT_CONFIGURED si faltan las variables CLOUDFLARE_R2_*.
+ * - `supabase_storage` / `s3_compatible`: contratos futuros, fallan con
+ *   STORAGE_PROVIDER_NOT_IMPLEMENTED.
  */
 export function createMediaStorageAdapter(
-  provider: StorageProviderCode = "local_deterministic",
+  provider?: StorageProviderCode,
 ): MediaStorageAdapter {
   assertServerEnvironment("createMediaStorageAdapter");
 
-  if (provider !== "local_deterministic") {
+  const resolvedProvider = provider ?? getConfiguredMediaStorageProvider();
+
+  if (resolvedProvider === "cloudflare_r2") {
+    return getCloudflareR2StorageAdapter();
+  }
+
+  if (resolvedProvider !== "local_deterministic") {
     throw new StorageAdapterError(
       "STORAGE_PROVIDER_NOT_IMPLEMENTED",
-      `El proveedor de almacenamiento "${provider}" no está habilitado todavía. El ADR de Object Storage sigue pendiente de aprobación.`,
+      `El proveedor de almacenamiento "${resolvedProvider}" no está implementado. Proveedores disponibles: local_deterministic y cloudflare_r2.`,
     );
   }
 

@@ -1,0 +1,12 @@
+export declare const R2_CANONICAL_PREFIXES: readonly string[];
+export declare const INTERMEDIATE_RETENTION_DAYS: number;
+export declare function sha256Hex(buffer: Uint8Array): string;
+export declare function sanitizeSegment(value: unknown, fallback?: string): string;
+export declare function assertCanonicalR2Key(key: string): string;
+export declare function buildIntermediateVoiceKey(input: Record<string, unknown>): string;
+export declare function buildIntermediateClipKey(input: Record<string, unknown>): string;
+export declare function buildFinalMasterKey(input: Record<string, unknown>): string;
+export declare function computeIntermediateExpiryIso(now?: Date): string;
+export declare function createR2Client(config: Record<string, unknown>): unknown;
+export declare function uploadBufferToR2(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+export declare function downloadBufferFromR2(input: Record<string, unknown>): Promise<Buffer>;

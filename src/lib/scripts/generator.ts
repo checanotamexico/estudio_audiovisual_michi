@@ -1,5 +1,10 @@
 import type { RundownSectionKey } from "@/lib/rundown/coverage";
 import {
+  GEMINI_FLASH_MODEL,
+  GEMINI_PROVIDER_CODE,
+} from "@/lib/gemini/cost";
+import { generateCapsuleScript } from "@/lib/gemini/script-generator";
+import {
   computeCumulativeTimeline,
   computeEditorialStateFingerprintSha256,
   computeRundownFingerprintSha256,
@@ -93,6 +98,21 @@ export interface DeterministicDraftOutput {
   providerCode: "deterministic-script-drafter";
   modelName: "us020-deterministic-v1.0.0";
   costUsd: 0;
+}
+
+export interface GeminiDraftOutput {
+  scriptBody: ScriptBodyV1;
+  providerCode: string;
+  modelName: string;
+  costUsd: number;
+  tokensUsed: number;
+}
+
+export type CapsuleScriptGeneratorFn = typeof generateCapsuleScript;
+
+export interface GenerateScriptDraftWithGeminiOptions {
+  useGemini?: boolean;
+  capsuleGenerator?: CapsuleScriptGeneratorFn;
 }
 
 function resolveDefaultTone(
@@ -403,5 +423,151 @@ export function generateDeterministicScriptDraft(
     providerCode: "deterministic-script-drafter",
     modelName: "us020-deterministic-v1.0.0",
     costUsd: 0,
+  };
+}
+
+/**
+ * Genera el borrador de guion conectando `generateCapsuleScript` (Gemini 2.5 Flash)
+ * sobre la base determinista validada. Si Gemini no está disponible o falla en un
+ * segmento, conserva el borrador determinista sin bloquear la ejecución.
+ */
+export async function generateScriptDraftWithGemini(
+  input: DeterministicDraftInput,
+  options?: GenerateScriptDraftWithGeminiOptions,
+): Promise<GeminiDraftOutput> {
+  const base = generateDeterministicScriptDraft(input);
+  if (options?.useGemini === false) {
+    return {
+      ...base,
+      tokensUsed: 0,
+    };
+  }
+
+  const capsuleGenerator = options?.capsuleGenerator ?? generateCapsuleScript;
+  const inputSegById = new Map(
+    input.segments.map((s) => [s.rundownSegmentId, s]),
+  );
+
+  let totalTokensUsed = 0;
+  let totalCostUsd = 0;
+  let usedGemini = false;
+
+  const enrichedSegments: ScriptSegmentV1[] = [];
+
+  for (const seg of base.scriptBody.segments) {
+    const rawSeg = inputSegById.get(seg.rundownSegmentId);
+    if (
+      !rawSeg?.news ||
+      seg.slotRole === "opening" ||
+      seg.slotRole === "closing"
+    ) {
+      enrichedSegments.push(seg);
+      continue;
+    }
+
+    const charMeta = OFFICIAL_CHARACTER_MATRIX[seg.characterCode];
+    const defaultOutlet =
+      rawSeg.news.sources[0]?.sourceName ?? "Fuente verificada";
+    const verifiedClaims =
+      rawSeg.news.claims.length > 0
+        ? rawSeg.news.claims.map((c) => ({
+            statement: c.claimText,
+            claim_type: c.classification,
+            source_outlet: c.attribution?.trim() || defaultOutlet,
+          }))
+        : rawSeg.news.sources.slice(0, 3).map((s) => ({
+            statement: s.excerpt || rawSeg.news!.title,
+            claim_type: "statement",
+            source_outlet: s.sourceName,
+          }));
+
+    try {
+      const geminiRes = await capsuleGenerator({
+        characterCode: seg.characterCode,
+        characterName: charMeta.name,
+        editorialFunction: charMeta.canonicalSectionKey,
+        catchphrase: null,
+        targetDurationSec: seg.timing.segmentAudiovisualDurationSec,
+        isTragic: rawSeg.news.isTragic,
+        headline: rawSeg.news.title,
+        verifiedClaims,
+      });
+
+      const scriptText = geminiRes.scriptText?.trim();
+      if (!scriptText) {
+        enrichedSegments.push(seg);
+        continue;
+      }
+
+      usedGemini = true;
+      totalTokensUsed += Math.max(0, Number(geminiRes.tokensUsed ?? 0));
+      totalCostUsd += Math.max(0, Number(geminiRes.costUsd ?? 0));
+
+      const primaryBlock = seg.blocks[0];
+      const allClaimIds = Array.from(
+        new Set(seg.blocks.flatMap((b) => b.claimIds)),
+      );
+      const allSourceIds = Array.from(
+        new Set(seg.blocks.flatMap((b) => b.sourceIds)),
+      );
+      const allEvidenceIds = Array.from(
+        new Set(seg.blocks.flatMap((b) => b.evidenceIds)),
+      );
+
+      const updatedBlock: ScriptBlockV1 = {
+        blockId: primaryBlock?.blockId ?? `seg-${seg.position}-b1`,
+        order: 1,
+        speakerCharacterCode: seg.characterCode,
+        blockKind: primaryBlock?.blockKind ?? "statement",
+        text: scriptText,
+        attribution:
+          primaryBlock?.attribution ??
+          (primaryBlock?.blockKind === "statement" ? defaultOutlet : null),
+        verificationCaveat: primaryBlock?.verificationCaveat ?? null,
+        statementBasis: primaryBlock?.statementBasis ?? null,
+        claimIds: allClaimIds,
+        sourceIds: allSourceIds,
+        evidenceIds: allEvidenceIds,
+        estimatedSpeechSec: estimateBlockSpeechSec(scriptText),
+      };
+
+      const nextBlocks = [updatedBlock];
+      const estimatedSpeechDurationSec =
+        estimateSegmentSpeechDurationSec(nextBlocks);
+      const visualBufferSec =
+        seg.timing.segmentAudiovisualDurationSec - estimatedSpeechDurationSec;
+
+      enrichedSegments.push({
+        ...seg,
+        blocks: nextBlocks,
+        timing: {
+          ...seg.timing,
+          estimatedSpeechDurationSec,
+          visualBufferSec,
+        },
+      });
+    } catch {
+      // Fallback determinista sin bloquear la generación de la edición
+      enrichedSegments.push(seg);
+    }
+  }
+
+  if (!usedGemini) {
+    return {
+      ...base,
+      tokensUsed: 0,
+    };
+  }
+
+  return {
+    scriptBody: {
+      ...base.scriptBody,
+      generatedMode: "llm_assisted_validated",
+      segments: enrichedSegments,
+    },
+    providerCode: GEMINI_PROVIDER_CODE,
+    modelName: GEMINI_FLASH_MODEL,
+    costUsd: Number(totalCostUsd.toFixed(6)),
+    tokensUsed: totalTokensUsed,
   };
 }

@@ -1,7 +1,18 @@
 import "server-only";
 import { GoogleGenAI, Type, Schema } from "@google/genai";
+import {
+  GEMINI_FLASH_MODEL,
+  GEMINI_PROVIDER_CODE,
+  calculateGeminiFlashCostUsd,
+} from "@/lib/gemini/cost";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY no configurada para el motor editorial.");
+  }
+  return new GoogleGenAI({ apiKey });
+}
 
 // Esquema JSON estricto para que Gemini nunca rompa la estructura de la BD
 const evaluatedNewsSchema: Schema = {
@@ -48,13 +59,35 @@ const evaluatedNewsSchema: Schema = {
   ],
 };
 
+export interface GeminiVerifiedClaim {
+  statement: string;
+  claim_type: "hecho" | "declaracion" | "version" | "opinion";
+  source_outlet: string;
+}
+
+export interface GeminiEditorialEvaluationPayload {
+  assigned_character_code: string;
+  editorial_score: number;
+  score_rationale: string;
+  is_tragic: boolean;
+  verified_claims: GeminiVerifiedClaim[];
+}
+
+export interface EvaluateNewsWithGeminiResult {
+  evaluation: GeminiEditorialEvaluationPayload;
+  tokensUsed: number;
+  costUsd: number;
+  modelName: typeof GEMINI_FLASH_MODEL;
+  providerCode: typeof GEMINI_PROVIDER_CODE;
+}
+
 export async function evaluateNewsWithGemini(rawArticle: {
   headline: string;
   content: string;
   region: string;
   sourceUrl: string;
   outlet: string;
-}) {
+}): Promise<EvaluateNewsWithGeminiResult> {
   const prompt = `
 Eres el Editor Jefe de "El Michinoticiero". Analiza la siguiente noticia con rigor periodístico.
 REGLAS INQUEBRANTABLES:
@@ -78,8 +111,9 @@ Noticia a evaluar:
 - Texto: ${rawArticle.content}
 `;
 
+  const ai = getGeminiClient();
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: GEMINI_FLASH_MODEL,
     contents: prompt,
     config: {
       responseMimeType: "application/json",
@@ -88,8 +122,16 @@ Noticia a evaluar:
     },
   });
 
-  const result = JSON.parse(response.text!);
-  const tokensUsed = response.usageMetadata?.totalTokenCount ?? 0;
+  const result = JSON.parse(response.text!) as GeminiEditorialEvaluationPayload;
+  const { tokensUsed, costUsd } = calculateGeminiFlashCostUsd(
+    response.usageMetadata,
+  );
 
-  return { evaluation: result, tokensUsed };
+  return {
+    evaluation: result,
+    tokensUsed,
+    costUsd,
+    modelName: GEMINI_FLASH_MODEL,
+    providerCode: GEMINI_PROVIDER_CODE,
+  };
 }

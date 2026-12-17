@@ -114,11 +114,21 @@ export async function recordEditorialDecisionAction(
         ? "Rechazo registrado"
         : "Excepción de QA registrada";
 
+  const jobSuffix =
+    parsed.data.decision === "rejected" && result.data.enqueuedJobId
+      ? ` Se encoló job de ${result.data.regenerationMode === "targeted" ? "corrección puntual" : "regeneración completa"} (${result.data.enqueuedJobType}: ${result.data.enqueuedJobId}).`
+      : parsed.data.decision === "rejected" && result.data.enqueuedJobWarning
+        ? ` Aviso al encolar regeneración: ${result.data.enqueuedJobWarning}`
+        : "";
+
   return {
     status: "success",
-    message: `${decisionLabel} y vinculada a la versión exacta en el libro inmutable y auditoría.`,
+    message: `${decisionLabel} y vinculada a la versión exacta en el libro inmutable y auditoría.${jobSuffix}`,
     approvalId: result.data.id,
     decision: parsed.data.decision,
+    enqueuedJobId: result.data.enqueuedJobId ?? null,
+    enqueuedJobType: result.data.enqueuedJobType ?? null,
+    regenerationMode: result.data.regenerationMode ?? null,
     fieldErrors: {},
   };
 }

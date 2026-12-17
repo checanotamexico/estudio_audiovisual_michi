@@ -740,6 +740,7 @@ export async function executeEditorialDecision(
   }
 
   const input = parsed.data;
+  let deliverableTargetRow: DbDeliverableVersionRow | null = null;
 
   // Para entregables finales, validar exactitud de versión, hash y vigencia frente a nuevas versiones
   // antes de invocar la RPC (defensa en profundidad junto con los triggers PostgreSQL).
@@ -766,6 +767,8 @@ export async function executeEditorialDecision(
         message: "La versión de entregable indicada no existe.",
       };
     }
+
+    deliverableTargetRow = targetRow;
 
     if (
       targetRow.version_number !== input.targetVersionNumber ||
@@ -844,9 +847,72 @@ export async function executeEditorialDecision(
     [actorCheck.adminProfileId, actorCheck.displayName],
   ]);
 
+  const entry = mapApprovalRowsToLedger([inserted], adminNames)[0];
+
+  if (
+    input.approvalScope === "deliverable_final" &&
+    input.decision === "rejected" &&
+    deliverableTargetRow
+  ) {
+    const regenerationMode: "targeted" | "full" =
+      input.regenerationMode ??
+      (deliverableTargetRow.deliverable_kind === "assembled_newscast" ? "full" : "targeted");
+    const jobType: "capsule_render" | "newscast_assemble" =
+      regenerationMode === "targeted" ? "capsule_render" : "newscast_assemble";
+    const idempotencyKey = `editorial-regen:${deliverableTargetRow.id}:${regenerationMode}:${inserted.id}`;
+
+    try {
+      const jobRes = await client
+        .from("production_jobs")
+        .insert({
+          edition_id: deliverableTargetRow.edition_id,
+          capsule_id: input.targetCapsuleId ?? null,
+          job_type: jobType,
+          idempotency_key: idempotencyKey,
+          status: "queued",
+          priority: 10,
+          input_payload: {
+            trigger: "editorial_rejection",
+            approval_id: inserted.id,
+            rejected_deliverable_version_id: deliverableTargetRow.id,
+            rejected_version_number: deliverableTargetRow.version_number,
+            rejected_sha256: deliverableTargetRow.content_sha256,
+            regeneration_mode: regenerationMode,
+            correction_segment_key: input.correctionSegmentKey ?? null,
+            rationale: input.rationale,
+            deliverable_kind: deliverableTargetRow.deliverable_kind,
+            platform_channel: deliverableTargetRow.platform_channel,
+            format_contract: deliverableTargetRow.format_contract,
+            requested_by_admin_id: actorCheck.adminProfileId,
+          },
+        })
+        .select("id")
+        .single();
+
+      if (jobRes.error || !jobRes.data) {
+        entry.regenerationMode = regenerationMode;
+        entry.enqueuedJobType = jobType;
+        entry.enqueuedJobWarning =
+          jobRes.error?.message ?? "No se pudo encolar automáticamente el job de regeneración.";
+      } else {
+        const jobRow = jobRes.data as { id: string };
+        entry.enqueuedJobId = jobRow.id;
+        entry.enqueuedJobType = jobType;
+        entry.regenerationMode = regenerationMode;
+      }
+    } catch (err) {
+      entry.regenerationMode = regenerationMode;
+      entry.enqueuedJobType = jobType;
+      entry.enqueuedJobWarning =
+        err instanceof Error
+          ? err.message
+          : "No se pudo encolar automáticamente el job de regeneración.";
+    }
+  }
+
   return {
     ok: true,
-    data: mapApprovalRowsToLedger([inserted], adminNames)[0],
+    data: entry,
   };
 }
 
