@@ -1,6 +1,6 @@
-# Especificación Técnica y Funcional — US-020: Guiones y Rundown Editorial (v7.2 — AG-020-REG)
+# Especificación Técnica y Funcional — US-020: Guiones y Rundown Editorial (v7.3 — AG-DOC-003)
 
-**Versión documental:** v7.2 (Regularización AG-020-REG, base v7.1)<br>
+**Versión documental:** v7.3 (Actualización documental AG-DOC-003, base v7.2)<br>
 **Fecha:** 2026-12-16<br>
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Historia:** US-020 — Guiones y rundown editorial  
@@ -9,7 +9,7 @@
 **Documentos hermanos sincronizados:**  
 - `docs/product/US-020-ACCEPTANCE-TESTS.md` (v7.2 — matriz de 158 IDs y estado técnico regularizado)
 - `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.2 — `0020` implementada; Sección 9 diferida a US-021/US-022+)
-**Estado:** **US-020 implementada y validada localmente para el alcance de cierre**. La validación CI ahora se ejecuta en todo PR mediante el workflow de migraciones. Auditoría independiente: ticket **AG-020-AUD**, ejecutada por **Codex**; regularización y cobertura automatizada: **AG-020-REG**. **H-16, H-17 y H-19: cerrados en diseño; su implementación es requisito de entrada de US-021/US-022+. H-18: cerrado para US-020**, con prueba RPC `HAND-20-18b` (PR #44); la revalidación al persistir el snapshot corresponde a US-021. La ratificación retroactiva de US-020 está condicionada a repetir la comparación del esquema remoto contra el repo tras 0021; esta condición sigue pendiente (PEND-20-05). La migración 0020 conserva 47 tablas; `storageIsProductive = false` sigue vigente hasta el ADR de Object Storage (`PEND-20-04`).
+**Estado:** **US-020 implementada y validada localmente para el alcance de cierre**. La validación CI ahora se ejecuta en todo PR mediante el workflow de migraciones. Auditoría independiente: ticket **AG-020-AUD**, ejecutada por **Codex**; regularización y cobertura automatizada: **AG-020-REG**. **H-16, H-17 y H-19: cerrados en diseño; su implementación es requisito de entrada de US-021/US-022+. H-18: cerrado para US-020**, con prueba RPC `HAND-20-18b` (PR #44); la revalidación al persistir el snapshot corresponde a US-021. La condición de ratificación retroactiva de US-020 (PEND-20-05) se cumplió el 2026-12-17 mediante la comparación post-0022 documentada en `docs/governance/ETAPA-1-DICTAMEN.md` §2. La migración 0020 conserva 47 tablas; `storageIsProductive = false` sigue vigente hasta el ADR de Object Storage (`PEND-20-04`).
 
 ### Historial de cambios documentales
 
@@ -24,6 +24,7 @@
 | v7.0 | AG-020-07 | 2026-12-15 | Cierre documental bloques A–F: privilegios efectivos (`proacl`/`PUBLIC`/herencia), `P0002` vs `23503`, garantía MVCC CTE único en PG 17, `UNIQUE NULLS NOT DISTINCT`, orden uniforme de locks y partición 1:1 de 158 IDs. |
 | **v7.1** | **US-020 Cierre** | **2026-12-15** | **Implementación y cierre operativo de US-020:** migración `0020_scripts_and_rundown_editorial.sql` integrada (PR #36) y aplicada en remoto (`wfohhnghckeddzcmshbe`), UI interactiva `/admin/guiones` + `/admin/guiones/[code]` y endpoint determinista `POST /api/admin/editions/[code]/scripts/draft`. |
 | **v7.2** | **AG-020-REG** | **2026-12-16** | Regularización de pruebas locales, clasificación explícita H-16..H-19, matriz ejecutable de 158 IDs y sincronización de decisiones/pendientes tras auditoría independiente AG-020-AUD (Codex). |
+| **v7.3** | **AG-DOC-003** | **2026-12-17** | Registra el cumplimiento de la condición de ratificación PEND-20-05 según ETAPA-1-DICTAMEN v3 §2. |
 
 ---
 
@@ -409,4 +410,4 @@ Para cerrar **US-020** (cuando se autorice su implementación), se exige **exclu
 | **PEND-20-02** | Arquitectura de persistencia, invalidación, fencing/lease y 6 puntos de control del handoff en **US-021 / US-022+** (AG-03-03, H-16..H-19, Bloques D–E): `edition_handoff_snapshots`, `UNIQUE NULLS NOT DISTINCT`, FK compuesta, invalidaciones, fencing/lease y puntos de control. | Diseño aprobado para esta frontera: H-16/H-17/H-19 cerrados en diseño y requisito de entrada de US-021; H-18 cerrado en US-020 con evidencia `HAND-20-18b` (PR #44). Implementación futura sigue pendiente. | Clasificación aprobada por el propietario (2026-12-17); implementación diferida a US-021/US-022+. |
 | **PEND-20-03** | Alcance de `0020` y verificación de consumidores externos fuera del repositorio antes de cualquier cambio remoto (H-08). | `0020` implementada en el alcance US-020; revisar los consumidores externos sigue siendo requisito operativo previo a cualquier cambio remoto. | Aprobada por el propietario (2026-12-17); implementación verificada. Revisión externa pendiente y obligatoria antes de cambios remotos. |
 | **PEND-20-04** | ADR de Object Storage productivo (Opción B local vigente desde Fase 3 Bloque 1). | Mantener `storageIsProductive = false` hasta ADR aprobado. | Pendiente de producto |
-| **PEND-20-05** | Autorización formal para iniciar implementación de US-020. | La implementación original no tuvo autorización formal previa. El propietario ratificó US-020 a posteriori el 2026-12-17, condicionada a repetir la comparación del esquema remoto contra el repositorio tras 0021. Esta condición **no está cumplida** y no se declara como tal. | Ratificada con condición; pendiente comparación post-0021 del esquema remoto contra el repositorio. |
+| **PEND-20-05** | Autorización formal para iniciar implementación de US-020. | La implementación original no tuvo autorización formal previa. El propietario ratificó US-020 a posteriori el 2026-12-17. La condición de comparar el esquema remoto contra el repositorio después de 0021 se declaró **cumplida el 2026-12-17**, según `docs/governance/ETAPA-1-DICTAMEN.md` v3 §2 (verificación posterior a 0022). | Ratificada con condición; condición cumplida el 2026-12-17. |
