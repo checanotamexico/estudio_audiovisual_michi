@@ -793,17 +793,17 @@ export async function getEditionWorkspaceCatalogs(
         .limit(80),
       supabase
         .from("editorial_dossiers")
-        .select("id, code, news_item_id, editorial_status")
+        .select("id, dossier_code, news_item_id, editorial_status")
         .neq("editorial_status", "archived")
         .limit(120),
       supabase
         .from("dossier_verification_reports")
-        .select("news_item_id, verification_status, evaluated_at")
-        .order("evaluated_at", { ascending: false })
+        .select("news_item_id, verification_status, created_at")
+        .order("created_at", { ascending: false })
         .limit(120),
       supabase
         .from("rundown_coverage_proposals")
-        .select("id, section_key, proposed_action, rationale, approval_gate, created_at")
+        .select("id, section_key, coverage_reason, duration_reduction_proposal, approval_gate, created_at")
         .eq("approval_gate", "approved")
         .order("created_at", { ascending: false })
         .limit(30),
@@ -864,7 +864,7 @@ export async function getEditionWorkspaceCatalogs(
     if (!dossierByNews.has(newsId)) {
       dossierByNews.set(newsId, {
         id: String(row.id),
-        code: String(row.code),
+        code: String(row.dossier_code),
         editorialStatus: String(row.editorial_status),
       });
     }
@@ -906,14 +906,25 @@ export async function getEditionWorkspaceCatalogs(
 
   const approvedCoverageProposals: EditionCatalogCoverageProposal[] = (
     (proposalsRes.data ?? []) as Array<Record<string, unknown>>
-  ).map((row) => ({
-    id: String(row.id),
-    sectionKey: String(row.section_key),
-    proposedAction: String(row.proposed_action),
-    rationale: row.rationale ? String(row.rationale) : "",
-    approvalGate: String(row.approval_gate),
-    createdAt: String(row.created_at),
-  }));
+  ).map((row) => {
+    const reduction = row.duration_reduction_proposal && typeof row.duration_reduction_proposal === "object"
+      ? row.duration_reduction_proposal as {
+          duracion_original_sec?: number;
+          duracion_resultante_sec?: number;
+          segundos_liberados?: number;
+        }
+      : null;
+    return {
+      id: String(row.id),
+      sectionKey: String(row.section_key),
+      proposedAction: reduction
+        ? `Reducir de ${reduction.duracion_original_sec ?? "?"}s a ${reduction.duracion_resultante_sec ?? "?"}s (${reduction.segundos_liberados ?? "?"}s liberados)`
+        : "Sin reducción de duración propuesta",
+      rationale: String(row.coverage_reason),
+      approvalGate: String(row.approval_gate),
+      createdAt: String(row.created_at),
+    };
+  });
 
   return {
     ok: true,

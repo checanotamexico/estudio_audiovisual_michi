@@ -892,29 +892,8 @@ export async function runDossierSourceVerification(
     };
   }
 
-  // 10. Registrar costo en cost_ledger (FR-29) cuando aplique
-  if (costUsd > 0 && verifierProvider) {
-    try {
-      await client.from("cost_ledger").insert({
-        provider_config_id: verifierProvider.id,
-        production_job_id: options.productionJobId ?? null,
-        operation_name: "dossier_source_verification",
-        units_consumed: 1,
-        unit_type: "verification_report",
-        cost_usd: costUsd,
-        metadata: {
-          dossierId: dossier.id,
-          newsItemId: dossier.news_item_id,
-          reportId: savedReportRow.id,
-          reportVersion: nextReportVersion,
-          providerCode,
-          modelName,
-        },
-      });
-    } catch {
-      // Best-effort en cost_ledger.
-    }
-  }
+  // cost_usd queda en el reporte. No existe RPC de inserción a cost_ledger y
+  // esta ruta no eleva privilegios para usar su INSERT de service_role.
 
   // 11. Registrar en bitácora de auditoría
   await recordVerificationAuditBestEffort(client, {

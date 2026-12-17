@@ -1,15 +1,15 @@
-# Plan y Matriz Maestra de Pruebas de Aceptación — US-020: Guiones y Rundown Editorial (v7.0 Consolidada — AG-020-07)
+# Plan y Matriz Maestra de Pruebas de Aceptación — US-020: Guiones y Rundown Editorial (v7.2 — AG-020-REG)
 
-**Versión documental:** v7.1 (Cierre de implementación US-020, base v7.0 AG-020-07)  
-**Fecha:** 2026-12-15  
+**Versión documental:** v7.2 (Regularización AG-020-REG, base v7.1)<br>
+**Fecha:** 2026-12-16<br>
 **Proyecto:** Estudio Audiovisual Michinoticiero (`checanotamexico/estudio_audiovisual_michi`)  
 **Historia:** US-020 — Guiones y rundown editorial  
 **Ruta en repositorio:** `docs/product/US-020-ACCEPTANCE-TESTS.md`  
 **Base de diseño original:** `be34c59e44ea69317723413f867e4ccb512ccd57` · **Integración núcleo (PR #36):** `9e972d55f86124e49a396b5929873d7c0a3898ab`  
 **Documentos hermanos sincronizados:**  
-- `docs/product/US-020-SPECIFICATION.md` (v7.1 — Implementada y validada)  
-- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.1 — `0020` aplicada; Sección 9 diferida a US-021/US-022+)  
-**Estado:** **Implementado y validado para el alcance de cierre US-020** mediante Vitest (`src/lib/scripts/scripts.test.ts`, `src/lib/scripts/ui-helpers.test.ts`, `src/lib/crypto/hash.test.ts`), PostgreSQL 17 local (`supabase/tests/us020_scripts_rundown_audit.sql` y `supabase/tests/us020_concurrency_2session.mjs`, 23/23 PASS, 0 *deadlocks*) y regresión RLS (`supabase/tests/us006_rls_security_audit.sql`). Los 7 casos diferidos (`HAND-20-15..17`, `HAND-20-19..21`, `HAND-20-23`) permanecen asignados a **US-021 / US-022+**.
+- `docs/product/US-020-SPECIFICATION.md` (v7.2 — Regularización AG-020-REG)
+- `docs/architecture/US-020-SQL-CHANGE-PROPOSAL.md` (v7.2 — `0020` implementada; Sección 9 diferida a US-021/US-022+)
+**Estado:** **US-020 implementada y validada para su alcance de cierre.** Auditoría independiente: **AG-020-AUD (Codex)**; regularización de pruebas y documentación: **AG-020-REG**. H-16/H-17/H-19 están cerrados en diseño y diferidos como requisito de entrada a US-021/US-022+; H-18 está cerrado con reserva por la persistencia futura.
 
 ### Historial de cambios documentales
 
@@ -23,6 +23,7 @@
 | v6.0 | AG-020-06 | 2026-12-14 | Integridad del handoff H-16 a H-19: +4 casos nuevos (`HAND-20-18` cierre US-020; `HAND-20-19`..`21` diferidos US-021/US-022+) → 156 IDs únicos. |
 | v7.0 | AG-020-07 | 2026-12-15 | Cierre documental Bloques A–F: `SEC-20-13/14/05B`, `REORD-20-06/09/10`, `+HAND-20-22` MVCC PG 17, `UNIQUE NULLS NOT DISTINCT`, `+HAND-20-23` fencing/lease, partición 1:1 → **158 IDs únicos**. |
 | **v7.1** | **US-020 Cierre** | **2026-12-15** | **Validación técnica ejecutada:** suites Vitest + SQL PG 17 + concurrencia 2 sesiones (`us020_concurrency_2session.mjs`) + pruebas de UI helpers y borrador determinista en verde. |
+| **v7.2** | **AG-020-REG** | **2026-12-16** | Auditoría AG-020-AUD (Codex), negativos para las 8 RPC, separación de HAND-20-18, runner SQL formal, CI sin filtro de rutas y matriz verificable de 158 IDs. |
 
 ---
 
@@ -346,7 +347,11 @@
 
 ## 6. Declaración explícita de estado de pruebas (distinción documental vs técnica)
 
-- **Pruebas diseñadas y verificadas documentalmente en v7.0:** **`158` identificadores únicos** (`150` cierre obligatorio de `US-020` + `1` Cross-Story `HAND-20-11` + `7` diferidas a `US-021` / `US-022+`: `HAND-20-15`..`17`, `HAND-20-19`..`21`, `HAND-20-23`) en **16 dominios**, con partición primaria 1:1 verificable.
-- **Pruebas técnicas implementadas:** **`0`**.
-- **Pruebas técnicas ejecutadas (Vitest, API o PostgreSQL 17 local/remoto):** **`0`**.
-- **Alcance de verificación en AG-020-07:** Exclusivamente auditoría documental estática, conteo reproducible por Regex, coherencia de referencias cruzadas e integridad de solo lectura sobre el repositorio. **La verificación documental NO sustituye la implementación ni la ejecución real de pruebas técnicas, ni declara implementada o validada técnicamente la historia `US-020`.**
+- **Catálogo:** 158 IDs únicos, desglosados en 150 de cierre US-020, un contrato Cross-Story (`HAND-20-11`) y siete diferidos a US-021/US-022+ (`HAND-20-15..17`, `HAND-20-19..21`, `HAND-20-23`).
+- **Matriz ID → archivo → aserción:** `docs/evidence/etapa-1/test-matrix.md`; distingue `ejecutable`, `agrupado` y `diferido`. Generación reproducible: `node scripts/generate-us020-test-matrix.mjs`.
+- **Seguridad:** `us020_scripts_rundown_audit.sql` ejecuta negativos como `authenticated` no-admin para las ocho RPC concedidas; exige rechazo de identidad `42501`, no un rechazo por ACL.
+- **HAND-20-18:** la suite separa el CHECK de origen y la RPC. Relaja el CHECK, cambia una fuente referenciada y comprueba `INCOMPLETE_SOURCE_EXCERPT` (`23514`) antes de restaurar la restricción. Todo ocurre dentro de la transacción de la suite, que termina en `ROLLBACK`.
+- **Mutaciones:** `node scripts/run-us020-mutations.mjs` ejecuta cinco mutaciones transaccionales: dos debilitan H-18 (CHECK de origen y guarda de la RPC) y tres eliminan guardas de identidad en RPC distintas para A-1. Cada mutación debe hacer fallar la regresión correspondiente; se revierte al terminar la sesión local. H-16/H-17 permanecen como notas de diseño y no afectan el código de salida del harness.
+- **Suites SQL:** `node scripts/run-sql-suites.mjs` ejecuta todas las auditorías activas con `psql -v ON_ERROR_STOP=1`; solo excluye `phase_a_ring1.sql` y `phase_b_ring2.sql`. `us020_concurrency_2session.mjs` se ejecuta por separado.
+- **Estado de hallazgos:** H-16, H-17 y H-19: **cerrados en diseño; implementación requerida antes de US-021/US-022+**. H-18: **cerrado con reserva** por la verificación adicional al persistir en US-021.
+- **Atribución:** auditoría independiente **AG-020-AUD, Codex**; regularización y automatización **AG-020-REG**. No atribuir a AG-020-07 la ejecución de esta auditoría.

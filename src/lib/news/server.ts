@@ -1066,12 +1066,6 @@ export async function executeNewsResearchRun(
       dedupeClusterKey: row.dedupe_cluster_key,
     }));
 
-  const providers = (providersRes.data ?? []) as DbProviderConfigRow[];
-  const researchProvider =
-    providers.find((p) => p.capability === "research") ??
-    providers.find((p) => p.capability === "text") ??
-    null;
-
   const oneHourAgoIso = new Date(runStart.getTime() - 60 * 60 * 1000).toISOString();
   const recentLogsRes = await client
     .from("news_source_fetch_logs")
@@ -1526,21 +1520,8 @@ export async function executeNewsResearchRun(
     }
   }
 
-  // 4. Registrar costo de corrida en cost_ledger cuando aplique (FR-29, worker con proveedor activo)
-  if (options.actorType === "worker" && researchProvider && totalCostUsd >= 0) {
-    try {
-      await client.from("cost_ledger").insert({
-        provider_config_id: researchProvider.id,
-        production_job_id: jobRow.id,
-        process_type: "news_research",
-        usage_units: totalFetched,
-        unit_type: "items",
-        cost_usd: totalCostUsd,
-      });
-    } catch {
-      // No fallar corrida si el registro de cost_ledger no aplica en modo cliente SSR.
-    }
-  }
+  // El costo queda en el resultado de corrida; cost_ledger no tiene RPC de escritura
+  // y su INSERT está reservado a service_role, así que no se altera desde esta capa SSR.
 
   const finishedIso = nowFn().toISOString();
   const hasFailures = failedSourceIds.length > 0;

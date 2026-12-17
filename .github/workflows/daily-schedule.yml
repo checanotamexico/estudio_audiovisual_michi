@@ -1,0 +1,34 @@
+name: Reloj Operativo Diario — El Michinoticiero
+
+on:
+  schedule:
+    # 03:00 CST; revisar el horario si cambia la legislación local.
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Tarea a ejecutar
+        required: true
+        type: choice
+        options: [news_research]
+
+jobs:
+  execute-scheduled-task:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validar configuración obligatoria del scheduler
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          : "${APP_BASE_URL:?Configura el secreto APP_BASE_URL con el origen público de la app}"
+          : "${CRON_SECRET:?Configura el secreto CRON_SECRET}"
+          case "$APP_BASE_URL" in https://*) ;; *) echo "APP_BASE_URL debe usar HTTPS" >&2; exit 1 ;; esac
+
+      - name: Ejecutar investigación editorial
+        if: github.event.schedule == '0 9 * * *' || github.event.inputs.task == 'news_research'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 120 -X POST "${APP_BASE_URL%/}/api/cron/news-research" -H "Authorization: Bearer ${CRON_SECRET}" -H "Content-Type: application/json" --data '{}'

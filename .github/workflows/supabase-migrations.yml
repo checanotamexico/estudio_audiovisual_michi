@@ -3,9 +3,6 @@ name: Supabase Migration Validation
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "supabase/**"
-      - ".github/workflows/supabase-migrations.yml"
   workflow_dispatch:
 
 permissions:
@@ -19,7 +16,7 @@ jobs:
   migration-validation:
     name: Local PostgreSQL migration validation
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -40,6 +37,12 @@ jobs:
 
       - name: Apply all migrations from an empty database
         run: supabase db reset
+
+      - name: Run all active SQL audit suites
+        run: node scripts/run-sql-suites.mjs
+
+      - name: Run US-020 two-session concurrency suite
+        run: node supabase/tests/us020_concurrency_2session.mjs
 
       - name: Stop local Supabase stack
         if: always()

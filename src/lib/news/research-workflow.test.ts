@@ -549,7 +549,7 @@ describe("US-010 · Corrida de prueba 5 coberturas, tolerancia a fallos, reanuda
     }
   });
 
-  it("corrida de prueba completa: captura >= 2 ítems por cada una de las 5 coberturas, aísla fallo de fuente, agrupa duplicados, reanuda, usa caché/rate-limit y registra costo", async () => {
+  it("corrida de prueba completa: captura y reporta costo sin escribir el ledger desde SSR", async () => {
     const db = createSeededDb();
     const client = createFakeNewsClient(db);
     let currentTimeMs = Date.parse("2026-12-14T18:00:00Z");
@@ -590,7 +590,7 @@ describe("US-010 · Corrida de prueba 5 coberturas, tolerancia a fallos, reanuda
     expect(run1.data.status).toBe("paused");
     expect(run1.data.resumable).toBe(true);
     expect(run1.data.totalCostUsd).toBeGreaterThan(0);
-    expect(db.cost_ledger).toHaveLength(1);
+    expect(db.cost_ledger).toHaveLength(0);
 
     // Verificar evidencia de logs: 6 fuentes registradas (5 success + 1 timeout con causa y timestamp)
     expect(db.news_source_fetch_logs).toHaveLength(6);

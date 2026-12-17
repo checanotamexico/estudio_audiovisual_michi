@@ -572,7 +572,7 @@ describe("US-012 Flujo de verificación de fuentes en Expediente editorial (3 es
     expect(emptyNews?.selection_gate).toBe("awaiting_approval");
   });
 
-  it("VER-INT-03: GET/POST /api/admin/dossiers/verification-policy versiona umbrales y registra costo FR-29 con LLM", async () => {
+  it("VER-INT-03: versiona umbrales y conserva costo en el reporte sin escribir el ledger desde SSR", async () => {
     const postPolicy = await postPolicyRoute(
       new Request("http://localhost:3000/api/admin/dossiers/verification-policy", {
         method: "POST",
@@ -599,7 +599,7 @@ describe("US-012 Flujo de verificación de fuentes en Expediente editorial (3 es
     expect(policyBody.activePolicy.versionNumber).toBe(2);
     expect(policyBody.history).toHaveLength(2);
 
-    // Prueba de registro de costo y proveedor (FR-29)
+    // El reporte conserva costo y proveedor; el SSR no escribe cost_ledger.
     const actor = toHumanDossierActor(ACTIVE_SESSION);
     const llmRun = await runDossierSourceVerification(
       client,
@@ -634,8 +634,7 @@ describe("US-012 Flujo de verificación de fuentes en Expediente editorial (3 es
     expect(llmRun.data.report?.providerCode).toBe("openai-compatible");
     expect(llmRun.data.report?.modelName).toBe("gpt-verifier-v1");
     expect(llmRun.data.report?.costUsd).toBe(0.0042);
-    expect(db.cost_ledger).toHaveLength(1);
-    expect(db.cost_ledger[0].operation_name).toBe("dossier_source_verification");
+    expect(db.cost_ledger).toHaveLength(0);
   });
 
   it("VER-SEC-01: bloquea 401/403, rechaza encabezados de worker y confirma cero service_role en archivos US-012", async () => {

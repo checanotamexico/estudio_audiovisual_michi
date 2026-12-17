@@ -764,26 +764,8 @@ export async function monitorDossierForUpdates(
 
   const savedRow = insertRes.data as DbEditorialUpdateProposalRow;
 
-  if (costUsd > 0 && provider) {
-    try {
-      await client.from("cost_ledger").insert({
-        provider_config_id: provider.id,
-        production_job_id: options.productionJobId ?? null,
-        operation_name: "editorial_update_monitor",
-        units_consumed: 1,
-        unit_type: "update_check",
-        cost_usd: costUsd,
-        metadata: {
-          dossierId: dossier.id,
-          proposalId: savedRow.id,
-          relevanceScore: propuesta.relevance_score,
-          updateKind: propuesta.update_kind,
-        },
-      });
-    } catch {
-      // Best-effort en cost_ledger.
-    }
-  }
+  // cost_usd queda en la propuesta. cost_ledger carece de RPC de escritura y
+  // su INSERT privilegiado no se invoca desde la sesión SSR del administrador.
 
   await recordUpdateAuditBestEffort(client, {
     actorType: isHumanAdmin ? "admin" : "worker",
