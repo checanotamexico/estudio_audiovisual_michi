@@ -11,7 +11,8 @@
 - El publisher se desactiva: las migraciones no exponen una RPC para reclamar, despachar y reconciliar publicaciones con confirmación de canal. No cambia estados directamente.
 - `worker/render-episode.js` se desactiva hasta adaptarlo a `editions`, `rundown_segments`, `capsule_versions`, `deliverable_versions` y los controles de jobs. El worker previo mutaba estados legado directamente.
 - El cron `/api/cron/monitor` valida `CRON_SECRET` y devuelve 503. `admin_profiles` no contiene contactos de alerta y el modelo no tiene un sustituto aprobado para esos destinatarios. El workflow deja de invocar ese monitor.
-- Los registros existentes de `cost_ledger` usan `provider_config_id`, `production_job_id`, `process_type`, `usage_units`, `unit_type` y `cost_usd`, vía cliente servidor privilegiado y best-effort. No escribe estados editoriales.
+- **FR-29 (control y registro de costos): pendiente.** Aunque `cost_ledger` existe en el esquema y guarda importes en filas de resultado/propuesta, el código de aplicación ya no inserta registros en esa tabla: las escrituras best-effort se retiraron porque solo `service_role` tiene `INSERT` y no hay RPC autorizada de registro. Por tanto, el registro integral por proveedor, proceso, cápsula/emisión y periodo no está implementado ni validado. No presentar el ledger como poblado por estos flujos.
+- Los flujos de US-010..014 conservan algunos metadatos/costos en sus filas de resultado o propuestas; esto no sustituye las inserciones de FR-29 a `cost_ledger`.
 
 ## Límites de verificación
 
