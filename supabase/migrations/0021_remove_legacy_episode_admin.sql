@@ -23,6 +23,13 @@ REVOKE UPDATE (
   base_loop_r2_key
 ) ON public.characters FROM PUBLIC, anon, authenticated, service_role;
 
+-- Policies manuales fuera del historial de migraciones dependen de administrators.
+-- Retirarlas explícitamente permite eliminar la tabla legado sin CASCADE.
+DROP POLICY IF EXISTS "Admin acceso news_items" ON public.news_items;
+DROP POLICY IF EXISTS "Admin acceso capsules" ON public.capsules;
+DROP POLICY IF EXISTS "Admin acceso publications" ON public.publications;
+DROP POLICY IF EXISTS "Admin acceso cost_ledger" ON public.cost_ledger;
+
 DROP TABLE IF EXISTS public.episodes;
 DROP TABLE IF EXISTS public.administrators;
 
