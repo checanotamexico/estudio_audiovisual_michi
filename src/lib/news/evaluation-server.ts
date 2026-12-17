@@ -611,27 +611,8 @@ export async function evaluateNewsItems(
       };
     }
 
-    if (costUsd > 0 && textProvider) {
-      try {
-        await client.from("cost_ledger").insert({
-          provider_config_id: textProvider.id,
-          production_job_id: options.productionJobId ?? null,
-          operation_name: "news_editorial_evaluation",
-          units_consumed: 1,
-          unit_type: "evaluation",
-          cost_usd: costUsd,
-          metadata: {
-            newsItemId: item.id,
-            evaluationId: savedRow.id,
-            evaluationVersion: nextVersion,
-            modelName,
-            promptVersion: output.promptVersion,
-          },
-        });
-      } catch {
-        // Best-effort en cost_ledger cuando corre con RLS admin.
-      }
-    }
+    // El costo ya forma parte del registro de evaluación; no se eleva privilegio
+    // para escribir cost_ledger, que no expone una RPC de inserción.
 
     await recordEvaluationAuditBestEffort(client, {
       actorType: options.actorType,

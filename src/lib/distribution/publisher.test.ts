@@ -1,21 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-vi.mock("server-only", () => ({}));
-vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: vi.fn() }));
-import { areAllPublicationsConfirmed } from "./publisher";
+import { describe, expect, it } from "vitest";
+import { executeAuthorizedDistribution } from "./publisher";
 
-describe("areAllPublicationsConfirmed", () => {
-  it("requires at least one publication with a remote confirmation for every channel", () => {
-    expect(areAllPublicationsConfirmed([])).toBe(false);
-    expect(areAllPublicationsConfirmed([
-      { status: "published", external_post_id: "remote-1" },
-      { status: "published", external_post_id: "remote-2" },
-    ])).toBe(true);
-    expect(areAllPublicationsConfirmed([
-      { status: "published", external_post_id: "remote-1" },
-      { status: "error", external_post_id: null },
-    ])).toBe(false);
-    expect(areAllPublicationsConfirmed([
-      { status: "published", external_post_id: null },
-    ])).toBe(false);
+describe("distribution until a database dispatch RPC exists", () => {
+  it("fails closed without writing publication or edition states", async () => {
+    await expect(executeAuthorizedDistribution("edition-id")).rejects.toThrow(
+      "Distribución desactivada",
+    );
   });
 });

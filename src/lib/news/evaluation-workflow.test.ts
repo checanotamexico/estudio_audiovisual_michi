@@ -611,7 +611,7 @@ describe("US-011 Flujo completo de evaluación editorial, pesos versionados, ban
     expect(snapLow.items[0].id).toBe(NEWS_SPARSE_ID);
   });
 
-  it("EVA-INT-05: registra proveedor, modelo y costo (FR-29) aplicando guardrails sobre salida LLM", async () => {
+  it("EVA-INT-05: registra proveedor, modelo y costo en la evaluación sin escribir el ledger desde SSR", async () => {
     const result = await evaluateNewsItems(
       client,
       { newsItemIds: [NEWS_SPARSE_ID], useLlm: true },
@@ -647,8 +647,7 @@ describe("US-011 Flujo completo de evaluación editorial, pesos versionados, ban
     expect(result.data.evaluations[0].modelName).toBe("gpt-editorial-eval-1");
     expect(result.data.evaluations[0].reliabilityFlag).toBe("baja_confiabilidad");
     expect(result.data.evaluations[0].scores.confiabilidad).toBeLessThanOrEqual(22);
-    expect(db.cost_ledger).toHaveLength(1);
-    expect(db.cost_ledger[0].operation_name).toBe("news_editorial_evaluation");
+    expect(db.cost_ledger).toHaveLength(0);
   });
 
   it("EVA-SEC-01: bloquea 401/403 y confirma cero referencias a service_role en rutas y servicios US-011", async () => {
