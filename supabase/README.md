@@ -13,8 +13,8 @@ La especificación congelada del modelo de datos reside en `docs/architecture/US
 
 ### Suites SQL locales (`supabase/tests/`)
 
-- **Suites SQL activas (todas las auditorías acumulativas de `HEAD`):** los once archivos `*.sql` ejecutados por `node scripts/run-sql-suites.mjs`. El runner excluye solamente `phase_a_ring1.sql` y `phase_b_ring2.sql`, aplica `psql -v ON_ERROR_STOP=1` en el contenedor local y devuelve código distinto de cero ante cualquier archivo fallido. Cada suite activa debe envolver todas sus mutaciones en `BEGIN` y terminar en `ROLLBACK`.
-  - `agfix002_schema_contract.sql`, `us006_rls_security_audit.sql`, `us007_editorial_dossier_audit.sql`, `us010_news_research_audit.sql`, `us011_editorial_evaluation_audit.sql`, `us012_source_verification_audit.sql`, `us013_no_filler_control_audit.sql`, `us014_updates_corrections_audit.sql`, `us018_scenery_audit.sql`, `phase3_b1_studio_audit.sql` y `us020_scripts_rundown_audit.sql`.
+- **Suites SQL activas (todas las auditorías acumulativas de `HEAD`):** los doce archivos `*.sql` ejecutados por `node scripts/run-sql-suites.mjs`. El runner excluye solamente `phase_a_ring1.sql` y `phase_b_ring2.sql`, aplica `psql -v ON_ERROR_STOP=1` en el contenedor local y devuelve código distinto de cero ante cualquier archivo fallido. Cada suite activa debe envolver todas sus mutaciones en `BEGIN` y terminar en `ROLLBACK`.
+  - `agfix002_schema_contract.sql`, `agfix003_publication_legacy_cleanup.sql`, `us006_rls_security_audit.sql`, `us007_editorial_dossier_audit.sql`, `us010_news_research_audit.sql`, `us011_editorial_evaluation_audit.sql`, `us012_source_verification_audit.sql`, `us013_no_filler_control_audit.sql`, `us014_updates_corrections_audit.sql`, `us018_scenery_audit.sql`, `phase3_b1_studio_audit.sql` y `us020_scripts_rundown_audit.sql`.
 - **Concurrencia activa:** `supabase/tests/us020_concurrency_2session.mjs` *(21 pruebas `CONC-20-01`..`21` + `HAND-20-12`/`22` en 2 sesiones PG 17 `READ COMMITTED`)*.
 - **Suites históricas congeladas de baseline `US-005` (`0001`–`0010`, excluidas del runner):**
   - `supabase/tests/phase_a_ring1.sql` *(corte histórico 24/30 tablas Anillo 1–2)*.
