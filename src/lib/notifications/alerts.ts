@@ -1,14 +1,22 @@
 import "server-only";
 
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Falta la variable obligatoria ${name}.`);
+  return value;
+}
+
 export async function sendEmailReport(to: string[], subject: string, htmlBody: string) {
-  const res = await fetch("https://resend.com", {
+  const apiKey = requireEnv("RESEND_API_KEY");
+  const from = requireEnv("RESEND_FROM_EMAIL");
+  const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: "El Michinoticiero onboarding@resend.dev", // O onboarding@resend.dev en pruebas
+      from,
       to,
       subject,
       html: htmlBody,
@@ -18,11 +26,13 @@ export async function sendEmailReport(to: string[], subject: string, htmlBody: s
 }
 
 export async function sendUrgentWhatsApp(phoneE164: string, templateName: string, bodyParams: string[]) {
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`https://facebook.com{phoneNumberId}/messages`, {
+  const phoneNumberId = requireEnv("WHATSAPP_PHONE_NUMBER_ID");
+  const apiVersion = requireEnv("WHATSAPP_GRAPH_API_VERSION");
+  const accessToken = requireEnv("WHATSAPP_ACCESS_TOKEN");
+  const res = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({

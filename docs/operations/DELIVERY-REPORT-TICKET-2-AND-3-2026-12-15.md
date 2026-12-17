@@ -52,8 +52,7 @@ be34c59e44ea69317723413f867e4ccb512ccd57
 
 Salida literal:
 ```text
-Extracted C:\Users\hecto\Downloads\PRD_Estudio_El_Michinoticiero_v0.6.docx -> ...\scratch\prd_v0.6.txt (369 lines)
-Extracted C:\Users\hecto\Downloads\Plan_Maestro_Cierre_Estudio_Audiovisual_Michinoticiero.docx -> ...\scratch\plan_maestro.txt (264 lines)
+Extracted the PRD and master plan source documents into temporary local scratch files (369 and 264 lines, respectively).
 ```
 
 ### 2.3 Inventario exhaustivo con `-LiteralPath` sobre `origin/main` (`be34c59`)

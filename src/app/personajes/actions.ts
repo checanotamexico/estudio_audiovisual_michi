@@ -90,11 +90,14 @@ export async function signInitialApproval(
 // 3. Probar voz fija en ElevenLabs sin guardar aún en R2 (devuelve audio base64)
 export async function testCharacterVoice(voiceId: string, sampleText: string) {
   await assertActiveAdmin();
+  const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
+  if (!apiKey) throw new Error("Falta la variable obligatoria ELEVENLABS_API_KEY.");
+  if (!voiceId.trim()) throw new Error("voiceId es obligatorio.");
 
-  const response = await fetch(`https://elevenlabs.io{voiceId}`, {
+  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
     method: "POST",
     headers: {
-      "xi-api-key": process.env.ELEVENLABS_API_KEY!,
+      "xi-api-key": apiKey,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({

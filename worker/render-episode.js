@@ -7,22 +7,28 @@ import path from "node:path";
 
 const execFileAsync = promisify(execFile);
 
-// Cliente administrativo (Service Role para operar en segundo plano)
+function requireEnv(name) {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Falta la variable obligatoria ${name}.`);
+  return value;
+}
+
+// Cliente administrativo (Service Role para operar en segundo plano).
 const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  requireEnv("NEXT_PUBLIC_SUPABASE_URL"),
+  requireEnv("SUPABASE_SERVICE_ROLE_KEY")
 );
 
 const r2 = new S3Client({
   region: "auto",
-  endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  endpoint: `https://${requireEnv("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`,
   credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+    accessKeyId: requireEnv("R2_ACCESS_KEY_ID"),
+    secretAccessKey: requireEnv("R2_SECRET_ACCESS_KEY"),
   },
 });
 
-const BUCKET = process.env.R2_BUCKET_NAME;
+const BUCKET = requireEnv("R2_BUCKET_NAME");
 const WORK_DIR = "/tmp/michinoticiero";
 const IS_PILOT = process.env.RENDER_QUALITY !== "1080p"; // 720p por defecto en piloto
 const RESOLUTION = IS_PILOT ? "1280x720" : "1920x1080";
@@ -46,10 +52,13 @@ async function uploadToR2(key, filePath, contentType) {
 
 // 1. Generar audio en ElevenLabs y registrar costo
 async function synthesizeVoice(capsule, character, audioPath) {
-  const res = await fetch(`https://elevenlabs.io{character.elevenlabs_voice_id}`, {
+  const voiceId = character.elevenlabs_voice_id;
+  if (!voiceId) throw new Error("El personaje no tiene elevenlabs_voice_id configurado.");
+  const apiKey = requireEnv("ELEVENLABS_API_KEY");
+  const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
     method: "POST",
     headers: {
-      "xi-api-key": process.env.ELEVENLABS_API_KEY,
+      "xi-api-key": apiKey,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
