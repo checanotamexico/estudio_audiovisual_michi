@@ -8,7 +8,7 @@ export async function sendEmailReport(to: string[], subject: string, htmlBody: s
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: "El Michinoticiero <estudio@tudominio.com>", // O onboarding@resend.dev en pruebas
+      from: "El Michinoticiero onboarding@resend.dev", // O onboarding@resend.dev en pruebas
       to,
       subject,
       html: htmlBody,

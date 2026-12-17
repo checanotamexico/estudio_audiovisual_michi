@@ -1,0 +1,43 @@
+name: Reloj Operativo Diario — El Michinoticiero
+
+on:
+  schedule:
+    # 03:00 AM Hora Centro de México (09:00 UTC) - Investigación editorial
+    - cron: "0 9 * * *"
+    # 06:45 AM Hora Centro de México (12:45 UTC) - Alerta WhatsApp si no está listo
+    - cron: "45 12 * * *"
+    # 20:00 PM Hora Centro de México (02:00 UTC) - Resumen diario por correo
+    - cron: "0 2 * * *"
+
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Tarea a ejecutar manualmente"
+        required: true
+        type: choice
+        options:
+          - news_research
+          - morning_check
+          - daily_summary
+
+jobs:
+  execute-scheduled-task:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ejecutar Investigación Editorial (03:00 AM MX)
+        if: github.event.schedule == '0 9 * * *' || github.event.inputs.task == 'news_research'
+        run: |
+          curl -f -s -X GET "https://vercel.app" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+      - name: Ejecutar Verificación Matutina WhatsApp (06:45 AM MX)
+        if: github.event.schedule == '45 12 * * *' || github.event.inputs.task == 'morning_check'
+        run: |
+          curl -f -s -X GET "https://vercel.app" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+      - name: Ejecutar Informe Diario Correo (20:00 PM MX)
+        if: github.event.schedule == '0 2 * * *' || github.event.inputs.task == 'daily_summary'
+        run: |
+          curl -f -s -X GET "https://vercel.app" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
