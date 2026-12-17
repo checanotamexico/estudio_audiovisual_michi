@@ -36,4 +36,4 @@
 
 | Fecha (UTC) | Migración | Ticket | Aplicada por | Aprobada por | SHA-256 normalizado | Notas |
 |---|---|---|---|---|---|---|
-| _(sin entradas posteriores a la línea base)_ | | | | | | |
+| 2026-12-17 UTC (fecha de calendario; hora exacta no registrada; 2026-12-16 en America/Mexico_City) | `0021` (`remove_legacy_episode_admin`) | AG-FIX-002 / AG-FIX-002c | `db push --remote` desde `main` (operador no registrado) | No consta en el registro | `47b99a7eadc04ba0b6f2fb7f01c266f6bd75320ae5e98e0b244f77d831ff7bd1` | Integrada en PR #51 y corregida en PR #52. Primer intento falló con `2BP01` al eliminar `administrators` por cuatro policies manuales; la transacción se revirtió y 0021 no quedó aplicada. Reintento posterior exitoso tras eliminar explícitamente dichas policies, sin `CASCADE`. Verificación posterior por catálogos: migración `0021` presente; `episodes` y `administrators` ausentes; `authenticated` sin `INSERT` en `characters`; 0 policies con nombre `Admin acceso %`. Respaldo previo: no hay constancia documental disponible; ubicación/ID no registrados ni verificados. |
