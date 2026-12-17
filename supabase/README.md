@@ -9,7 +9,7 @@ La especificación congelada del modelo de datos reside en `docs/architecture/US
 - **Anillo 1 (Núcleo editorial y audiovisual, 24 tablas / 99 FKs):** `supabase/migrations/0001_*.sql` a `0009_*.sql`.
 - **Anillo 2 (Operación inteligente, 6 tablas / +12 FKs):** `supabase/migrations/0010_intelligent_operations_ring2.sql`.
 - **Endurecimiento de funciones internas y RLS (US-006):** `supabase/migrations/0011_restrict_internal_function_execute.sql` y `supabase/migrations/0012_rls_security_hardening.sql`.
-- **Evolución editorial y estudio (`0013`–`0021`):** expedientes (`0013`), recolección (`0014`), evaluación (`0015`), verificación (`0016`), control sin relleno (`0017`), escenarios y utilería (`0018`), actualizaciones y correcciones (`0019`), guiones/rundown editorial (`0020`, 0 tablas nuevas) y retiro de tablas manuales de legado más metadatos de personajes (`0021`, 0 tablas nuevas — 47 tablas totales en `public`).
+- **Evolución editorial y estudio (`0013`–`0023`):** expedientes (`0013`), recolección (`0014`), evaluación (`0015`), verificación (`0016`), control sin relleno (`0017`), escenarios y utilería (`0018`), actualizaciones y correcciones (`0019`), guiones/rundown editorial (`0020`, 0 tablas nuevas), retiro de tablas manuales de legado más metadatos de personajes (`0021`), retiro de trigger/tipos manuales de publicación (`0022`) y autorización de múltiples perfiles administradores activos (`0023`).
 
 ### Suites SQL locales (`supabase/tests/`)
 
