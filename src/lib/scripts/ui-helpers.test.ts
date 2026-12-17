@@ -236,7 +236,7 @@ describe("US-020 server helpers para UI (catálogos y borrador determinista)", (
       editorial_dossiers: [
         {
           id: DOSSIER_1,
-          code: "EXP-2026-001",
+          dossier_code: "EXP-2026-001",
           news_item_id: NEWS_1,
           editorial_status: "ready_for_script",
         },
@@ -245,15 +245,15 @@ describe("US-020 server helpers para UI (catálogos y borrador determinista)", (
         {
           news_item_id: NEWS_1,
           verification_status: "verificado",
-          evaluated_at: "2026-12-15T06:00:00Z",
+          created_at: "2026-12-15T06:00:00Z",
         },
       ],
       rundown_coverage_proposals: [
         {
           id: "prop-1",
           section_key: "queretaro",
-          proposed_action: "context",
-          rationale: "Sin notas suficientes",
+          coverage_reason: "Sin notas suficientes",
+          duration_reduction_proposal: null,
           approval_gate: "approved",
           created_at: "2026-12-15T05:00:00Z",
         },

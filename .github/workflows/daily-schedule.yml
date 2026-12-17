@@ -2,17 +2,15 @@ name: Reloj Operativo Diario — El Michinoticiero
 
 on:
   schedule:
-    # Horarios UTC; validar el cambio estacional de America/Mexico_City.
+    # 03:00 CST; revisar el horario si cambia la legislación local.
     - cron: "0 9 * * *"
-    - cron: "45 12 * * *"
-    - cron: "0 2 * * *"
   workflow_dispatch:
     inputs:
       task:
         description: Tarea a ejecutar
         required: true
         type: choice
-        options: [news_research, morning_check, daily_summary]
+        options: [news_research]
 
 jobs:
   execute-scheduled-task:
@@ -34,17 +32,3 @@ jobs:
           APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: curl --fail --silent --show-error --max-time 120 -X POST "${APP_BASE_URL%/}/api/cron/news-research" -H "Authorization: Bearer ${CRON_SECRET}" -H "Content-Type: application/json" --data '{}'
-
-      - name: Ejecutar verificación matutina
-        if: github.event.schedule == '45 12 * * *' || github.event.inputs.task == 'morning_check'
-        env:
-          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl --fail --silent --show-error --max-time 60 "${APP_BASE_URL%/}/api/cron/monitor?mode=morning_check" -H "Authorization: Bearer ${CRON_SECRET}"
-
-      - name: Ejecutar resumen diario
-        if: github.event.schedule == '0 2 * * *' || github.event.inputs.task == 'daily_summary'
-        env:
-          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl --fail --silent --show-error --max-time 60 "${APP_BASE_URL%/}/api/cron/monitor?mode=daily_summary" -H "Authorization: Bearer ${CRON_SECRET}"

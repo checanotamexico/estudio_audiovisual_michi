@@ -833,25 +833,8 @@ export async function evaluateAndRecordRundownCoverage(
     );
     recordedProposals.push(saved);
 
-    if (costUsd > 0 && textProvider) {
-      try {
-        await client.from("cost_ledger").insert({
-          provider_config_id: textProvider.id,
-          production_job_id: options.productionJobId ?? null,
-          operation_name: "rundown_no_filler_proposal",
-          units_consumed: 1,
-          unit_type: "proposal",
-          cost_usd: costUsd,
-          metadata: {
-            proposalId: saved.id,
-            sectionKey: saved.sectionKey,
-            policyVersion: saved.policyVersion,
-          },
-        });
-      } catch {
-        // Best-effort en cost_ledger.
-      }
-    }
+    // cost_usd queda en la propuesta; cost_ledger solo admite INSERT de
+    // service_role y no ofrece RPC para esta operación de usuario.
 
     // Registrar en bitácora de auditoría (vinculado al expediente si existe o a la propuesta)
     await recordCoverageAuditBestEffort(client, {

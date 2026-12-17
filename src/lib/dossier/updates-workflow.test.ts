@@ -697,7 +697,7 @@ describe("US-014 Flujo propuesta → aprobación humana → nueva versión, mult
     expect(db.editorial_dossier_versions).toHaveLength(1);
   });
 
-  it("UPD-INT-03: versiona política de umbral, registra costo FR-29, bloquea worker al aprobar y confirma cero service_role", async () => {
+  it("UPD-INT-03: versiona política, conserva costo en propuesta, bloquea worker y confirma cero service_role", async () => {
     const polRes = await postUpdatePolicyRoute(
       new Request("http://localhost:3000/api/admin/dossiers/update-policy", {
         method: "POST",
@@ -716,7 +716,7 @@ describe("US-014 Flujo propuesta → aprobación humana → nueva versión, mult
     const polBody = await getPolRes.json();
     expect(polBody.activePolicy.versionNumber).toBe(2);
 
-    // Costo registrado con LLM comparator
+    // El importe del comparador queda en la propuesta; el SSR no escribe cost_ledger.
     const actor = toHumanDossierActor(ACTIVE_SESSION);
     const monitored = await monitorDossierForUpdates(
       client,
@@ -739,8 +739,7 @@ describe("US-014 Flujo propuesta → aprobación humana → nueva versión, mult
     );
     expect(monitored.ok).toBe(true);
     if (!monitored.ok) return;
-    expect(db.cost_ledger).toHaveLength(1);
-    expect(db.cost_ledger[0].operation_name).toBe("editorial_update_monitor");
+    expect(db.cost_ledger).toHaveLength(0);
 
     // Worker NO puede aprobar ni aplicar correcciones (403)
     const workerApprove = await decideUpdateProposal(
