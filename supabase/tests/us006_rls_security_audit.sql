@@ -268,9 +268,6 @@ DECLARE
   v_draft_id uuid;
   v_pos int := 2;
 BEGIN
-  -- Desactivar cualquier admin previo en la transacción temporal para respetar uq_admin_profiles_single_active_admin.
-  UPDATE public.admin_profiles SET is_active = false WHERE is_active = true;
-
   INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
   VALUES
     (v_admin_auth, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'admin.us006@michi.test', 'x', now(), now(), now()),

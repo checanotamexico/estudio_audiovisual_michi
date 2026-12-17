@@ -162,9 +162,6 @@ DECLARE
   v_doc06_cat06 uuid;
   v_cia public.character_initial_approvals%ROWTYPE;
 BEGIN
-  -- Desactivar cualquier admin previo para respetar uq_admin_profiles_single_active_admin.
-  UPDATE public.admin_profiles SET is_active = false WHERE is_active = true;
-
   INSERT INTO auth.users (id, aud, role, email, created_at, updated_at)
   VALUES (v_admin_auth, 'authenticated', 'authenticated', lower('${RUN_TAG}') || '@michinoticiero.local', now(), now());
 

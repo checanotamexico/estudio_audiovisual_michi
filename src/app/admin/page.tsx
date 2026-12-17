@@ -68,7 +68,7 @@ export default async function AdminDashboardPage() {
         <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
           <p className="text-xs uppercase tracking-[0.18em] text-slate-400">Rol verificado</p>
           <p className="mt-2 text-lg font-semibold text-slate-100">
-            Administrador único (MVP)
+            Administradores del MVP
           </p>
           <p className="mt-1 text-xs text-emerald-300">Perfil activo en servidor</p>
         </div>
