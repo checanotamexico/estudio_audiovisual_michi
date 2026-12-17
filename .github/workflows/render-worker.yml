@@ -1,0 +1,81 @@
+name: Render Worker Audiovisual — El Michinoticiero
+
+on:
+  schedule:
+    # 05:30 CST (11:30 UTC), antes del corte de las 06:30 AM CST (America/Mexico_City, UTC-6).
+    - cron: "30 11 * * *"
+  workflow_dispatch:
+    inputs:
+      resolution:
+        description: Resolución de renderizado (720p piloto / 1080p producción)
+        required: true
+        default: "720p"
+        type: choice
+        options: ["720p", "1080p"]
+      edition_id:
+        description: UUID de edición específico (opcional)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-worker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  render-episode:
+    name: Síntesis vocal, FFmpeg y QA Técnico
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Instalar FFmpeg y FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Instalar dependencias del worker
+        working-directory: worker
+        run: npm install --omit=dev
+
+      - name: Validar secretos obligatorios del worker
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          CLOUDFLARE_R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_R2_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ secrets.CLOUDFLARE_R2_BUCKET }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+        run: |
+          : "${NEXT_PUBLIC_SUPABASE_URL:?Configura NEXT_PUBLIC_SUPABASE_URL}"
+          : "${SUPABASE_SERVICE_ROLE_KEY:?Configura SUPABASE_SERVICE_ROLE_KEY}"
+          : "${ELEVENLABS_API_KEY:?Configura ELEVENLABS_API_KEY}"
+          : "${CLOUDFLARE_R2_ACCOUNT_ID:?Configura CLOUDFLARE_R2_ACCOUNT_ID}"
+          : "${CLOUDFLARE_R2_BUCKET:?Configura CLOUDFLARE_R2_BUCKET}"
+          : "${CLOUDFLARE_R2_ACCESS_KEY_ID:?Configura CLOUDFLARE_R2_ACCESS_KEY_ID}"
+          : "${CLOUDFLARE_R2_SECRET_ACCESS_KEY:?Configura CLOUDFLARE_R2_SECRET_ACCESS_KEY}"
+
+      - name: Ejecutar render-episode.js
+        working-directory: worker
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          CLOUDFLARE_R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_R2_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ secrets.CLOUDFLARE_R2_BUCKET }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          RENDER_RESOLUTION: ${{ github.event.inputs.resolution || '720p' }}
+          EDITION_ID_ARG: ${{ github.event.inputs.edition_id != '' && format('--edition-id={0}', github.event.inputs.edition_id) || '' }}
+        run: |
+          node render-episode.js --once "--resolution=${RENDER_RESOLUTION}" ${EDITION_ID_ARG}

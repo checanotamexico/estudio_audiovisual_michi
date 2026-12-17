@@ -11,6 +11,7 @@ import {
 import {
   ASSET_RETENTION_CLASSES,
   buildDeterministicStorageKey,
+  CLOUDFLARE_R2_STORAGE_CONTRACT,
   computeRetentionExpiryIso,
   FUTURE_STORAGE_PROVIDER_CONTRACTS,
   resolveBucketForRetention,
@@ -208,28 +209,60 @@ describe("US-016 / US-017 — MediaStorageAdapter (Opción B: local determinista
     expect(safeKey).not.toContain("..");
   });
 
-  it("declara contratos futuros para Supabase Storage, S3 y R2 sin habilitar ni seleccionar ninguno", () => {
-    const codes = FUTURE_STORAGE_PROVIDER_CONTRACTS.map((c) => c.providerCode);
-    expect(codes).toEqual(["supabase_storage", "s3_compatible", "cloudflare_r2"]);
-
-    for (const contract of FUTURE_STORAGE_PROVIDER_CONTRACTS) {
-      expect(contract.implemented).toBe(false);
-      expect(contract.adrStatus).toBe("pending_approval");
-      expect(contract.requiredServerEnvVars.length).toBeGreaterThan(0);
+  it("declara contratos futuros (Supabase Storage, S3) y R2 como proveedor productivo implementado", () => {
+    vi.stubEnv("MEDIA_STORAGE_PROVIDER", "");
+    for (const name of [
+      "CLOUDFLARE_R2_ACCOUNT_ID",
+      "CLOUDFLARE_R2_BUCKET",
+      "CLOUDFLARE_R2_ACCESS_KEY_ID",
+      "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
+    ]) {
+      vi.stubEnv(name, "");
     }
 
-    const defaultAdapter = createMediaStorageAdapter();
-    expect(defaultAdapter.providerCode).toBe("local_deterministic");
-    expect(defaultAdapter.isProductive).toBe(false);
-    expect(defaultAdapter.capabilities.suitableForProductionMasters).toBe(false);
+    try {
+      const codes = FUTURE_STORAGE_PROVIDER_CONTRACTS.map((c) => c.providerCode);
+      expect(codes).toEqual(["supabase_storage", "s3_compatible"]);
 
-    for (const futureCode of ["supabase_storage", "s3_compatible", "cloudflare_r2"] as const) {
-      expect(() => createMediaStorageAdapter(futureCode)).toThrowError(StorageAdapterError);
-      try {
-        createMediaStorageAdapter(futureCode);
-      } catch (err) {
-        expect((err as StorageAdapterError).code).toBe("STORAGE_PROVIDER_NOT_IMPLEMENTED");
+      for (const contract of FUTURE_STORAGE_PROVIDER_CONTRACTS) {
+        expect(contract.implemented).toBe(false);
+        expect(contract.adrStatus).toBe("pending_approval");
+        expect(contract.requiredServerEnvVars.length).toBeGreaterThan(0);
       }
+
+      expect(CLOUDFLARE_R2_STORAGE_CONTRACT.implemented).toBe(true);
+      expect(CLOUDFLARE_R2_STORAGE_CONTRACT.adrStatus).toBe("approved");
+      expect(CLOUDFLARE_R2_STORAGE_CONTRACT.requiredServerEnvVars).toEqual([
+        "CLOUDFLARE_R2_ACCOUNT_ID",
+        "CLOUDFLARE_R2_BUCKET",
+        "CLOUDFLARE_R2_ACCESS_KEY_ID",
+        "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
+      ]);
+
+      const defaultAdapter = createMediaStorageAdapter();
+      expect(defaultAdapter.providerCode).toBe("local_deterministic");
+      expect(defaultAdapter.isProductive).toBe(false);
+      expect(defaultAdapter.capabilities.suitableForProductionMasters).toBe(false);
+
+      for (const futureCode of ["supabase_storage", "s3_compatible"] as const) {
+        expect(() => createMediaStorageAdapter(futureCode)).toThrowError(StorageAdapterError);
+        try {
+          createMediaStorageAdapter(futureCode);
+        } catch (err) {
+          expect((err as StorageAdapterError).code).toBe("STORAGE_PROVIDER_NOT_IMPLEMENTED");
+        }
+      }
+
+      // R2 está implementado: sin variables CLOUDFLARE_R2_* falla por configuración, no por implementación.
+      try {
+        createMediaStorageAdapter("cloudflare_r2");
+        expect.unreachable("createMediaStorageAdapter('cloudflare_r2') debió fallar sin configuración");
+      } catch (err) {
+        expect(err).toBeInstanceOf(StorageAdapterError);
+        expect((err as StorageAdapterError).code).toBe("STORAGE_PROVIDER_NOT_CONFIGURED");
+      }
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

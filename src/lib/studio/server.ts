@@ -9,6 +9,7 @@ import {
 } from "@/lib/storage/local-adapter";
 import {
   FUTURE_STORAGE_PROVIDER_CONTRACTS,
+  IMPLEMENTED_STORAGE_PROVIDER_CONTRACTS,
   LOCAL_ADAPTER_MAX_UPLOAD_BYTES,
   resolveRetentionPolicyForAssetClass,
   type AssetRetentionClass,
@@ -208,12 +209,15 @@ export type StudioServiceResult<T> =
 export function buildStorageRuntimeStatus(
   adapter: MediaStorageAdapter,
 ): StorageRuntimeStatus {
+  const isR2 = adapter.providerCode === "cloudflare_r2";
   return {
     activeProvider: adapter.providerCode,
     isProductive: adapter.isProductive,
-    adrStatus: "pending_approval",
-    disclaimer:
-      "Modo de almacenamiento local determinista (Opción B) para desarrollo y pruebas. Ningún proveedor productivo (Supabase Storage, S3 o Cloudflare R2) ha sido seleccionado ni conectado; el ADR de Object Storage sigue pendiente de aprobación.",
+    adrStatus: isR2 ? "approved" : "pending_approval",
+    disclaimer: isR2
+      ? "Almacenamiento productivo en Cloudflare R2 (PRD v1.0): bucket privado con prefijos maestros/, intermedios/ (borrado automático a 90 días) y finales/; URLs firmadas generadas solo en servidor."
+      : "Modo de almacenamiento local determinista (Opción B) para desarrollo y pruebas. Los activos no persisten entre reinicios. Para producción configura MEDIA_STORAGE_PROVIDER=cloudflare_r2 y las variables CLOUDFLARE_R2_*.",
+    implementedContracts: IMPLEMENTED_STORAGE_PROVIDER_CONTRACTS,
     futureContracts: FUTURE_STORAGE_PROVIDER_CONTRACTS,
   };
 }

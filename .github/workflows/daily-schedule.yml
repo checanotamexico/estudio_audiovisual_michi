@@ -4,13 +4,21 @@ on:
   schedule:
     # 03:00 CST; revisar el horario si cambia la legislación local.
     - cron: "0 9 * * *"
+    # 04:30 CST (corte editorial automático); revisar el horario si cambia la legislación local.
+    - cron: "30 10 * * *"
+    # 06:45 CST (alerta crítica WhatsApp si no está listo para aprobación final).
+    - cron: "45 12 * * *"
+    # 08:00 CST (distribución híbrida; PostgreSQL valida la firma SHA-256).
+    - cron: "0 14 * * *"
+    # 20:00 CST (informe consolidado por Resend).
+    - cron: "0 2 * * *"
   workflow_dispatch:
     inputs:
       task:
         description: Tarea a ejecutar
         required: true
         type: choice
-        options: [news_research]
+        options: [news_research, editorial_cutoff, critical_whatsapp, distribution, daily_report]
 
 jobs:
   execute-scheduled-task:
@@ -32,3 +40,31 @@ jobs:
           APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: curl --fail --silent --show-error --max-time 120 -X POST "${APP_BASE_URL%/}/api/cron/news-research" -H "Authorization: Bearer ${CRON_SECRET}" -H "Content-Type: application/json" --data '{}'
+
+      - name: Ejecutar corte editorial 04:30 AM CST
+        if: github.event.schedule == '30 10 * * *' || github.event.inputs.task == 'editorial_cutoff'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 120 -X POST "${APP_BASE_URL%/}/api/cron/editorial-cutoff" -H "Authorization: Bearer ${CRON_SECRET}" -H "Content-Type: application/json" --data '{}'
+
+      - name: Verificar aprobación final 06:45 AM CST y alertar por WhatsApp
+        if: github.event.schedule == '45 12 * * *' || github.event.inputs.task == 'critical_whatsapp'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 120 "${APP_BASE_URL%/}/api/cron/monitor?task=critical_whatsapp" -H "Authorization: Bearer ${CRON_SECRET}"
+
+      - name: Ejecutar distribución híbrida 08:00 AM CST
+        if: github.event.schedule == '0 14 * * *' || github.event.inputs.task == 'distribution'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 120 -X POST "${APP_BASE_URL%/}/api/cron/distribution" -H "Authorization: Bearer ${CRON_SECRET}" -H "Content-Type: application/json" --data '{}'
+
+      - name: Enviar informe diario 20:00 CST por Resend
+        if: github.event.schedule == '0 2 * * *' || github.event.inputs.task == 'daily_report'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail --silent --show-error --max-time 120 "${APP_BASE_URL%/}/api/cron/monitor?task=daily_report" -H "Authorization: Bearer ${CRON_SECRET}"

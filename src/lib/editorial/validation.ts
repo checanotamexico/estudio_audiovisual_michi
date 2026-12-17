@@ -47,6 +47,22 @@ export const recordEditorialDecisionSchema = z
       .nullable()
       .optional()
       .transform((val) => (val && val.length > 0 ? val : null)),
+    regenerationMode: z
+      .enum(["targeted", "full"])
+      .nullable()
+      .optional()
+      .transform((val) => val ?? null),
+    targetCapsuleId: uuidSchema
+      .nullable()
+      .optional()
+      .transform((val) => val ?? null),
+    correctionSegmentKey: z
+      .string()
+      .trim()
+      .max(80, "La clave de segmento no puede exceder 80 caracteres.")
+      .nullable()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : null)),
   })
   .superRefine((data, ctx) => {
     if (isVersionedApprovalScope(data.approvalScope)) {
@@ -101,7 +117,7 @@ export const recordEditorialDecisionSchema = z
     }
   });
 
-export type RecordEditorialDecisionInput = z.infer<
+export type RecordEditorialDecisionInput = z.input<
   typeof recordEditorialDecisionSchema
 >;
 
@@ -147,8 +163,20 @@ export interface EditorialActionState {
   message: string | null;
   approvalId?: string;
   decision?: RecordableDecision | "revoked";
+  enqueuedJobId?: string | null;
+  enqueuedJobType?: "capsule_render" | "newscast_assemble" | null;
+  regenerationMode?: "targeted" | "full" | null;
   fieldErrors: Partial<
-    Record<"targetId" | "targetVersionNumber" | "targetSha256" | "rationale" | "approvalId", string>
+    Record<
+      | "targetId"
+      | "targetVersionNumber"
+      | "targetSha256"
+      | "rationale"
+      | "approvalId"
+      | "regenerationMode"
+      | "targetCapsuleId",
+      string
+    >
   >;
 }
 
@@ -182,6 +210,9 @@ export function parseDecisionFormData(formData: FormData):
     targetVersionNumber: rawVersion !== null ? Number(rawVersion) : null,
     targetSha256: readFormString(formData, "targetSha256"),
     rationale: readFormString(formData, "rationale"),
+    regenerationMode: readFormString(formData, "regenerationMode"),
+    targetCapsuleId: readFormString(formData, "targetCapsuleId"),
+    correctionSegmentKey: readFormString(formData, "correctionSegmentKey"),
   });
 
   if (!parsed.success) {
@@ -192,7 +223,9 @@ export function parseDecisionFormData(formData: FormData):
         field === "targetId" ||
         field === "targetVersionNumber" ||
         field === "targetSha256" ||
-        field === "rationale"
+        field === "rationale" ||
+        field === "regenerationMode" ||
+        field === "targetCapsuleId"
       ) {
         fieldErrors[field] = issue.message;
       }

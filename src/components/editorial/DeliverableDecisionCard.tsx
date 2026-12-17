@@ -301,6 +301,11 @@ export function DeliverableDecisionCard({
               Registro inmutable: {latestFeedback.approvalId}
             </p>
           ) : null}
+          {latestFeedback.enqueuedJobId ? (
+            <p className="mt-1 font-mono text-[11px] opacity-90">
+              Job encolado ({latestFeedback.enqueuedJobType}): {latestFeedback.enqueuedJobId}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -339,7 +344,7 @@ export function DeliverableDecisionCard({
             }
             className="rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {activePanel === "reject" ? "Cancelar rechazo" : "Rechazar versión"}
+            {activePanel === "reject" ? "Cancelar corrección" : "Rechazar / Solicitar corrección"}
           </button>
         ) : null}
 
@@ -370,6 +375,65 @@ export function DeliverableDecisionCard({
           <input type="hidden" name="decision" value="rejected" />
 
           <div>
+            <span className="block text-xs font-semibold text-rose-200">
+              Tipo de regeneración automática en cola (`production_jobs`)
+            </span>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-white/10 bg-[#111c2e] p-3 text-xs text-slate-200">
+                <input
+                  type="radio"
+                  name="regenerationMode"
+                  value="targeted"
+                  defaultChecked={item.deliverableKind !== "assembled_newscast"}
+                  disabled={isRejecting}
+                  className="mt-0.5 accent-rose-400"
+                />
+                <span>
+                  <strong className="block text-rose-200">Corrección puntual (cápsula)</strong>
+                  <span className="text-[11px] text-slate-400">
+                    Encola job <code className="text-slate-300">capsule_render</code> para corregir un segmento o adaptación.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-white/10 bg-[#111c2e] p-3 text-xs text-slate-200">
+                <input
+                  type="radio"
+                  name="regenerationMode"
+                  value="full"
+                  defaultChecked={item.deliverableKind === "assembled_newscast"}
+                  disabled={isRejecting}
+                  className="mt-0.5 accent-rose-400"
+                />
+                <span>
+                  <strong className="block text-rose-200">Regeneración completa</strong>
+                  <span className="text-[11px] text-slate-400">
+                    Encola job <code className="text-slate-300">newscast_assemble</code> para reensamblar la edición.
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor={`reject-segment-${item.id}`}
+              className="block text-[11px] font-medium text-slate-300"
+            >
+              Clave de segmento / cápsula a corregir (opcional para corrección puntual)
+            </label>
+            <input
+              id={`reject-segment-${item.id}`}
+              type="text"
+              name="correctionSegmentKey"
+              maxLength={80}
+              disabled={isRejecting}
+              placeholder="Ej. seg_economia_02 o capsule_03"
+              className="mt-1 block w-full rounded-xl border border-white/15 bg-[#111c2e] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-rose-300/70 focus:outline-none focus:ring-2 focus:ring-rose-300/25"
+            />
+          </div>
+
+          <div>
             <label
               htmlFor={`reject-rationale-${item.id}`}
               className="block text-xs font-semibold text-rose-200"
@@ -389,7 +453,7 @@ export function DeliverableDecisionCard({
           </div>
 
           <p className="text-[11px] text-slate-400">
-            Una versión rechazada es inmutable y nunca podrá reactivarse; deberá generarse una nueva versión.
+            Una versión rechazada es inmutable y nunca podrá reactivarse; al confirmar, se encolará automáticamente el job de regeneración para generar la siguiente versión.
           </p>
 
           <div className="flex justify-end gap-2">
@@ -398,7 +462,7 @@ export function DeliverableDecisionCard({
               disabled={isRejecting}
               className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isRejecting ? "Registrando rechazo…" : "Confirmar rechazo"}
+              {isRejecting ? "Registrando y encolando…" : "Confirmar rechazo y encolar"}
             </button>
           </div>
         </form>

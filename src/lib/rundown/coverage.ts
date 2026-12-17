@@ -845,3 +845,223 @@ export function validateNoFillerOutput(
   }
   return { ok: true, data: parsed.data };
 }
+
+export const DEFAULT_EDITION_TARGET_DURATION_SEC = 900 as const;
+export const FLEX_SEGMENT_MIN_DURATION_SEC = 45 as const;
+export const FLEX_SEGMENT_MAX_DURATION_SEC = 120 as const;
+
+export interface RundownTimeSegmentInput {
+  sectionKey: string;
+  sectionLabel?: string;
+  coverageStatus: SectionCoverageStatus;
+  qualifiedNewsCount: number;
+  avgPriority: number;
+  currentDurationSec?: number;
+}
+
+export interface RedistributeRundownOptions {
+  targetTotalSec?: number;
+  minDurationSec?: number;
+  maxDurationSec?: number;
+  reductionRatio?: number;
+}
+
+export interface RedistributedSegmentAllocation {
+  sectionKey: string;
+  sectionLabel: string;
+  coverageStatus: SectionCoverageStatus;
+  originalSec: number;
+  allocatedSec: number;
+  deltaSec: number;
+  minSec: number;
+  maxSec: number;
+  reason: string;
+}
+
+export interface RundownRedistributionResult {
+  targetTotalSec: number;
+  totalAllocatedSec: number;
+  unallocatedSec: number;
+  targetReached: boolean;
+  segmentCount: number;
+  minDurationSec: number;
+  maxDurationSec: number;
+  noFillerGuarantee: true;
+  segments: RedistributedSegmentAllocation[];
+}
+
+/**
+ * Redistribuye automáticamente las duraciones entre los segmentos de la escaleta
+ * dentro del rango flexible (45s–120s por defecto) buscando cuadrar el objetivo de
+ * la edición (900s por defecto) sin crear relleno en secciones con cobertura insuficiente.
+ */
+export function redistributeRundownDurations(
+  segments: readonly RundownTimeSegmentInput[],
+  options?: RedistributeRundownOptions,
+): RundownRedistributionResult {
+  const targetTotalSec = Math.max(
+    1,
+    Math.round(options?.targetTotalSec ?? DEFAULT_EDITION_TARGET_DURATION_SEC),
+  );
+  const minDurationSec = Math.max(
+    1,
+    Math.round(options?.minDurationSec ?? FLEX_SEGMENT_MIN_DURATION_SEC),
+  );
+  const maxDurationSec = Math.max(
+    minDurationSec,
+    Math.round(options?.maxDurationSec ?? FLEX_SEGMENT_MAX_DURATION_SEC),
+  );
+  const reductionRatio = Math.min(
+    0.9,
+    Math.max(0.1, options?.reductionRatio ?? DEFAULT_SECTION_COVERAGE_POLICY.reductionRatio),
+  );
+
+  if (segments.length === 0) {
+    return {
+      targetTotalSec,
+      totalAllocatedSec: 0,
+      unallocatedSec: targetTotalSec,
+      targetReached: false,
+      segmentCount: 0,
+      minDurationSec,
+      maxDurationSec,
+      noFillerGuarantee: true,
+      segments: [],
+    };
+  }
+
+  const clampFlex = (sec: number) =>
+    Math.max(minDurationSec, Math.min(maxDurationSec, Math.round(sec)));
+
+  const working = segments.map((seg, idx) => {
+    const label =
+      seg.sectionLabel ??
+      RUNDOWN_SECTION_MAP[seg.sectionKey as RundownSectionKey]?.label ??
+      seg.sectionKey;
+    const originalSec = clampFlex(seg.currentDurationSec ?? maxDurationSec);
+    const isInsufficient =
+      seg.coverageStatus === "cobertura_insuficiente" || seg.qualifiedNewsCount <= 0;
+    const weight = Math.max(
+      1,
+      seg.avgPriority * 0.7 + seg.qualifiedNewsCount * 10,
+    );
+
+    let allocatedSec = originalSec;
+    if (isInsufficient) {
+      allocatedSec =
+        seg.qualifiedNewsCount <= 0
+          ? minDurationSec
+          : clampFlex(Math.round(originalSec * (1 - reductionRatio)));
+    }
+
+    return {
+      idx,
+      sectionKey: seg.sectionKey,
+      sectionLabel: label,
+      coverageStatus: seg.coverageStatus,
+      qualifiedNewsCount: seg.qualifiedNewsCount,
+      avgPriority: seg.avgPriority,
+      originalSec,
+      allocatedSec,
+      isInsufficient,
+      weight,
+    };
+  });
+
+  const insufficientSum = working
+    .filter((w) => w.isInsufficient)
+    .reduce((sum, w) => sum + w.allocatedSec, 0);
+  const sufficient = working.filter((w) => !w.isInsufficient);
+
+  if (sufficient.length > 0) {
+    const remainingTarget = Math.max(0, targetTotalSec - insufficientSum);
+    const minPossible = sufficient.length * minDurationSec;
+    const maxPossible = sufficient.length * maxDurationSec;
+    const clampedTarget = Math.max(
+      minPossible,
+      Math.min(maxPossible, remainingTarget),
+    );
+
+    // Inicializar en minDurationSec y repartir por water-filling ponderado dentro de [min, max]
+    for (const w of sufficient) {
+      w.allocatedSec = minDurationSec;
+    }
+
+    let pool = clampedTarget - minPossible;
+    let active = [...sufficient];
+
+    while (pool > 0 && active.length > 0) {
+      const weightSum = active.reduce((s, w) => s + w.weight, 0);
+      let distributedThisRound = 0;
+      const nextActive: typeof active = [];
+
+      for (const w of active) {
+        const headroom = maxDurationSec - w.allocatedSec;
+        if (headroom <= 0) continue;
+        const share = Math.floor((pool * w.weight) / weightSum);
+        const add = Math.min(headroom, share);
+        w.allocatedSec += add;
+        distributedThisRound += add;
+        if (w.allocatedSec < maxDurationSec) {
+          nextActive.push(w);
+        }
+      }
+
+      pool -= distributedThisRound;
+      if (distributedThisRound === 0) {
+        // Repartir el remanente entero (1s por iteración) por prioridad y noticias calificadas
+        const ordered = [...nextActive].sort(
+          (a, b) =>
+            b.avgPriority - a.avgPriority ||
+            b.qualifiedNewsCount - a.qualifiedNewsCount ||
+            a.idx - b.idx,
+        );
+        for (const w of ordered) {
+          if (pool <= 0) break;
+          if (w.allocatedSec < maxDurationSec) {
+            w.allocatedSec += 1;
+            pool -= 1;
+          }
+        }
+        break;
+      }
+      active = nextActive;
+    }
+  }
+
+  const totalAllocatedSec = working.reduce((sum, w) => sum + w.allocatedSec, 0);
+  const unallocatedSec = Math.max(0, targetTotalSec - totalAllocatedSec);
+
+  return {
+    targetTotalSec,
+    totalAllocatedSec,
+    unallocatedSec,
+    targetReached: totalAllocatedSec === targetTotalSec,
+    segmentCount: working.length,
+    minDurationSec,
+    maxDurationSec,
+    noFillerGuarantee: true,
+    segments: working.map((w) => {
+      const deltaSec = w.allocatedSec - w.originalSec;
+      const reason = w.isInsufficient
+        ? `Cobertura insuficiente (${w.qualifiedNewsCount} calificadas): se reduce a ${w.allocatedSec}s sin crear relleno.`
+        : deltaSec > 0
+          ? `Sección suficiente (${w.qualifiedNewsCount} calificadas, prioridad ${w.avgPriority.toFixed(1)}): absorbe +${deltaSec}s dentro del rango ${minDurationSec}s–${maxDurationSec}s.`
+          : deltaSec < 0
+            ? `Ajuste proporcional (-${Math.abs(deltaSec)}s) dentro del rango ${minDurationSec}s–${maxDurationSec}s.`
+            : `Duración equilibrada en ${w.allocatedSec}s dentro del rango ${minDurationSec}s–${maxDurationSec}s.`;
+
+      return {
+        sectionKey: w.sectionKey,
+        sectionLabel: w.sectionLabel,
+        coverageStatus: w.coverageStatus,
+        originalSec: w.originalSec,
+        allocatedSec: w.allocatedSec,
+        deltaSec,
+        minSec: minDurationSec,
+        maxSec: maxDurationSec,
+        reason,
+      };
+    }),
+  };
+}

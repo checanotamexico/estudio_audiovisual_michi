@@ -122,6 +122,10 @@ export interface ApprovalLedgerEntry {
   revokedByApprovalId: string | null;
   revokedAt: string | null;
   revocationRationale: string | null;
+  enqueuedJobId?: string | null;
+  enqueuedJobType?: "capsule_render" | "newscast_assemble" | null;
+  regenerationMode?: "targeted" | "full" | null;
+  enqueuedJobWarning?: string | null;
 }
 
 export interface QaCheckSummary {

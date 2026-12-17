@@ -2,6 +2,7 @@ import type { VoiceProfileSpec } from "@/lib/providers/voice";
 import type {
   AssetRetentionClass,
   FutureStorageProviderContract,
+  ImplementedStorageProviderContract,
   MediaAssetClass,
   SignedAccessUrl,
   StorageProviderCode,
@@ -196,8 +197,9 @@ export interface StudioAuditEventItem {
 export interface StorageRuntimeStatus {
   readonly activeProvider: StorageProviderCode;
   readonly isProductive: boolean;
-  readonly adrStatus: "pending_approval";
+  readonly adrStatus: "pending_approval" | "approved";
   readonly disclaimer: string;
+  readonly implementedContracts: readonly ImplementedStorageProviderContract[];
   readonly futureContracts: readonly FutureStorageProviderContract[];
 }
 
