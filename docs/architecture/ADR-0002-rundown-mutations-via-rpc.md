@@ -1,6 +1,6 @@
 # ADR-0002 — Mutaciones del rundown centralizadas en RPC `SECURITY DEFINER`
 
-- **Estado:** Propuesto (pendiente de aprobación del propietario) · **Fecha:** 2026-12-16
+- **Estado:** Aceptado por el propietario · **Fecha de aprobación:** 2026-12-17 · **Fecha del ADR:** 2026-12-16
 - **Relacionado:** DEC-020 (Alternativa A), PEND-20-01, `0020_scripts_and_rundown_editorial.sql`
 
 ## Contexto

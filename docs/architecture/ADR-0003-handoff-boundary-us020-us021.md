@@ -1,6 +1,6 @@
 # ADR-0003 — Límite US-020 / US-021 y contrato de handoff
 
-- **Estado:** Propuesto (pendiente de aprobación del propietario) · **Fecha:** 2026-12-16
+- **Estado:** Aceptado por el propietario · **Fecha de aprobación:** 2026-12-17 · **Fecha del ADR:** 2026-12-16
 - **Relacionado:** H-16..H-19, DEC-020, PEND-20-02, `docs/governance/ETAPA-1-DICTAMEN.md`
 
 ## Contexto
